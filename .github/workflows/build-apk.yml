@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -66,3 +66,16 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish Public APK to GitHub Releases (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk cog-tjr-bible-offline.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest cog-tjr-bible-offline.apk --clobber
+          else
+            gh release create latest cog-tjr-bible-offline.apk \
+              --title "COG (T.J.R) Bible — Latest Android APK" \
+              --notes "Official offline Android APK for The Church of God (Truth, Justice, and Righteousness) Bible App."
+          fi

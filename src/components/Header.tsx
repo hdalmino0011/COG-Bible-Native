@@ -14,6 +14,7 @@ interface HeaderProps {
   currentBook?: string;
   currentChapter?: number;
   onGoToBible?: () => void;
+  referenceSubTab?: 'dictionary' | 'concordance';
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -26,7 +27,8 @@ export const Header: React.FC<HeaderProps> = ({
   notesCount,
   currentBook,
   currentChapter,
-  onGoToBible
+  onGoToBible,
+  referenceSubTab = 'dictionary'
 }) => {
   const totalSaved = bookmarkCount + notesCount;
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
@@ -58,7 +60,7 @@ export const Header: React.FC<HeaderProps> = ({
       case 'quiz':
         return 'Bible Quiz';
       case 'dictionary':
-        return 'Bible Dictionary';
+        return referenceSubTab === 'concordance' ? 'Bible Concordance' : 'Bible Dictionary';
       case 'bookmarks':
         return 'Saved & Highlights';
       case 'settings':

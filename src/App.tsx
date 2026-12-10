@@ -12,7 +12,7 @@ import { BookDetailView } from './components/BookDetailView';
 import { BibleReader } from './components/BibleReader';
 import { QuizScreen } from './components/QuizScreen';
 import { LessonsScreen } from './components/LessonsScreen';
-import { DictionaryScreen } from './components/DictionaryScreen';
+import { DictionaryScreen, ReferenceSubTab } from './components/DictionaryScreen';
 import { SavedScreen } from './components/SavedScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { BottomNav } from './components/BottomNav';
@@ -20,6 +20,9 @@ import { VerseToolbar } from './components/VerseToolbar';
 import { NoteModal } from './components/NoteModal';
 import { SearchModal } from './components/SearchModal';
 import { NotificationPermissionModal } from './components/NotificationPermissionModal';
+import { InstallLandingPage } from './components/InstallLandingPage';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import { syncAllScripturesOffline } from './utils/offlineSync';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 
@@ -77,7 +80,24 @@ import { speakVerseText, stopSpeakingVerse, readChapterContinuously } from './ut
 import { formatVerseText } from './utils/divineName';
 
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true);
+  const pwa = usePWAInstall();
+  const [showInstallLanding, setShowInstallLanding] = useState<boolean>(() => {
+    if (Capacitor.isNativePlatform()) return false;
+    if (typeof window === 'undefined') return false;
+    const isStandaloneNow =
+      (typeof window.matchMedia === 'function' &&
+        (window.matchMedia('(display-mode: standalone)').matches ||
+          window.matchMedia('(display-mode: fullscreen)').matches)) ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (isStandaloneNow) return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('app') === '1' || window.location.hash.startsWith('#bible')) {
+      return false;
+    }
+    return true;
+  });
+
+  const [showSplash, setShowSplash] = useState(() => !showInstallLanding);
   const [bibleData, setBibleData] = useState<BibleData>({});
   const bibleDataRef = useRef<BibleData>({});
   bibleDataRef.current = bibleData;
@@ -89,6 +109,8 @@ export default function App() {
   const [currentBook, setCurrentBook] = useState<string>('Genesis');
   const [currentChapter, setCurrentChapter] = useState<number>(1);
   const [targetVerseToScroll, setTargetVerseToScroll] = useState<number | null>(null);
+  const [referenceSubTab, setReferenceSubTab] = useState<ReferenceSubTab>('dictionary');
+  const [hasVisitedReference, setHasVisitedReference] = useState(false);
 
   // Reading layout and preferences
   const [preferences, setPreferences] = useState<UserPreferences>(getStoredPreferences);
@@ -255,6 +277,12 @@ export default function App() {
       if (!isCancelled) {
         setIsLoadingBible(false);
       }
+
+      // When launched as an installed iPhone/Android Home Screen app, quietly sync all 66 books
+      // into IndexedDB in the background so every book works 100% offline in Airplane Mode.
+      if (!isCancelled && pwa.isStandalone && !pwa.isCapacitorNative) {
+        syncAllScripturesOffline(loadSingleBook).catch(() => {});
+      }
     }
 
     initializeScriptures();
@@ -262,9 +290,16 @@ export default function App() {
     return () => {
       isCancelled = true;
     };
-  }, [loadSingleBook]);
+  }, [loadSingleBook, pwa.isStandalone, pwa.isCapacitorNative]);
 
-  // 2. Apply theme & font classes to document body
+  // If app transitions to installed standalone mode, exit the web install landing page automatically
+  useEffect(() => {
+    if (pwa.isInstalledApp && showInstallLanding) {
+      setShowInstallLanding(false);
+    }
+  }, [pwa.isInstalledApp, showInstallLanding]);
+
+  // 2. Apply theme & font classes to document body + sync iOS status bar theme-color
   useEffect(() => {
     const body = document.body;
     body.className = `theme-${preferences.theme} font-${preferences.font} size-${preferences.fontSize}`;
@@ -273,7 +308,19 @@ export default function App() {
     } else {
       document.documentElement.classList.add('dark');
     }
-  }, [preferences]);
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      const color =
+        showInstallLanding
+          ? '#060D1E'
+          : preferences.theme === 'light'
+            ? '#F8FAFC'
+            : preferences.theme === 'dark'
+              ? '#121316'
+              : '#071326';
+      themeColorMeta.setAttribute('content', color);
+    }
+  }, [preferences, showInstallLanding]);
 
   // 3. Save last read position whenever book or chapter changes
   useEffect(() => {
@@ -739,10 +786,23 @@ export default function App() {
     saveStoredQuizStats(newStats);
   };
 
+  if (showInstallLanding && !pwa.isInstalledApp) {
+    return (
+      <InstallLandingPage
+        pwa={pwa}
+        loadSingleBook={loadSingleBook}
+        onOpenWebApp={() => {
+          setShowInstallLanding(false);
+          setShowSplash(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div
       style={{ backgroundColor: 'var(--ivory)' }}
-      className="flex flex-col h-screen w-full max-w-5xl mx-auto overflow-hidden shadow-2xl relative"
+      className="flex flex-col h-[100dvh] w-full max-w-5xl mx-auto overflow-hidden shadow-2xl relative"
     >
       {/* Background Ambient iOS Light Glows */}
       <div className="ambient-glow-navy -top-24 -left-20" />
@@ -763,6 +823,7 @@ export default function App() {
       {/* 2. Top Header Bar */}
       <Header
         currentScreen={currentScreen}
+        referenceSubTab={referenceSubTab}
         readingLayout={readingLayout}
         onLayoutChange={handleLayoutChange}
         onOpenSearch={() => setIsSearchOpen(true)}
@@ -840,8 +901,17 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'dictionary' && (
-          <DictionaryScreen onNavigateToVerse={handleNavigateFromRefString} />
+        {(hasVisitedReference || currentScreen === 'dictionary') && (
+          <div className={`flex flex-col flex-1 min-h-0 ${currentScreen === 'dictionary' ? '' : 'hidden'}`}>
+            <DictionaryScreen
+              onNavigateToVerse={handleNavigateFromRefString}
+              onOpenExactVerse={handleNavigateToVerse}
+              getBookData={loadSingleBook}
+              useOriginalDivineName={preferences.useOriginalDivineName}
+              activeSubTab={referenceSubTab}
+              onSubTabChange={setReferenceSubTab}
+            />
+          </div>
         )}
 
         {currentScreen === 'bookmarks' && (
@@ -875,6 +945,7 @@ export default function App() {
             onUpdatePreferences={handleUpdatePreferences}
             bibleData={bibleData}
             onShowToast={showToast}
+            onOpenInstallPage={!pwa.isInstalledApp ? () => setShowInstallLanding(true) : undefined}
           />
         )}
       </main>
@@ -967,6 +1038,9 @@ export default function App() {
         currentScreen={currentScreen}
         onSelectScreen={(screen) => {
           setCurrentScreen(screen);
+          if (screen === 'dictionary') {
+            setHasVisitedReference(true);
+          }
           if (screen === 'books') {
             setSelectedBookForDetail(null);
           }

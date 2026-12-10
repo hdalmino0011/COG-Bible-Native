@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cog-bible-offline-v11.0.0';
+const CACHE_NAME = 'cog-bible-offline-v12.0.0';
 
 const DEFAULT_BOOK_FILES = [
   '1 Chronicles.json',
@@ -69,68 +69,33 @@ const DEFAULT_BOOK_FILES = [
   'Zephaniah.json'
 ];
 
-const DEFAULT_STATIC_ASSETS = [
+// Core shell only (lean <5MB install so iOS Safari never aborts on storage quota).
+// All 66 Bible books are persisted once in IndexedDB (~16MB total) by the app.
+const DEFAULT_SHELL_ASSETS = [
   './',
-  '',
-  'index.html',
   './index.html',
-  'manifest.json',
   './manifest.json',
-  'logo.png',
-  './logo.png',
-  'logo.jpg',
-  './logo.jpg',
-  'app-icon.png',
-  './app-icon.png',
-  'app-icon-192.png',
   './app-icon-192.png',
-  'app-icon-maskable.png',
+  './app-icon.png',
   './app-icon-maskable.png',
-  '404.html',
-  './404.html',
-  '.nojekyll',
-  './.nojekyll',
-  ...DEFAULT_BOOK_FILES.flatMap(file => [
-    `./data/${file}`,
-    `data/${file}`,
-    `/data/${file}`,
-    `./data/${encodeURIComponent(file)}`,
-    `data/${encodeURIComponent(file)}`,
-    `/data/${encodeURIComponent(file)}`
-  ])
+  './logo.jpg',
+  './404.html'
 ];
 
-// Injected during build by vite.config.ts
+// Injected during build by vite.config.ts (core shell JS/CSS/icons only)
 const PRECACHE_ASSETS = [];
 
 const STATIC_ASSETS = Array.from(
-  new Set([...PRECACHE_ASSETS, ...DEFAULT_STATIC_ASSETS])
+  new Set([...PRECACHE_ASSETS, ...DEFAULT_SHELL_ASSETS])
 );
 
-// Install event: Precache core assets
+// Install event: Precache lean core app shell cleanly in <2s on iOS & Android
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      // 1. First cache the critical shell (index.html, manifest, icons)
-      const criticalShell = [
-        './',
-        'index.html',
-        './index.html',
-        'manifest.json',
-        './manifest.json',
-        'logo.png',
-        './logo.png',
-        'logo.jpg',
-        './logo.jpg',
-        'app-icon.png',
-        './app-icon.png',
-        'app-icon-192.png',
-        './app-icon-192.png'
-      ];
-
       await Promise.allSettled(
-        criticalShell.map(async (url) => {
+        STATIC_ASSETS.map(async (url) => {
           try {
             const res = await fetch(url, { cache: 'reload' });
             if (res && res.status === 200) {
@@ -138,28 +103,6 @@ self.addEventListener('install', (event) => {
             }
           } catch (e) {
             console.warn('[SW] Shell item precache error:', url, e);
-          }
-        })
-      );
-
-      // 2. Precache remaining assets in background
-      await Promise.allSettled(
-        STATIC_ASSETS.map(async (url) => {
-          try {
-            const res = await fetch(url, { cache: 'no-cache' });
-            if (res && res.status === 200) {
-              const ct = res.headers.get('content-type') || '';
-              if (url.endsWith('.json') && ct.includes('text/html')) {
-                return;
-              }
-              await cache.put(url, res.clone());
-              const decoded = decodeURIComponent(url);
-              if (decoded !== url) {
-                await cache.put(decoded, res.clone());
-              }
-            }
-          } catch (err) {
-            // Silently skip non-critical asset errors during install
           }
         })
       );
@@ -232,12 +175,14 @@ self.addEventListener('fetch', (event) => {
 
   const requestUrl = event.request.url;
 
-  // Real-time Cloud Sync: Supabase database and storage requests must NEVER be cached by the Service Worker!
-  // Always let them go directly to the network so document uploads and deletions reflect instantly.
+  // Never intercept Supabase real-time requests or GitHub APK downloads
   if (
     requestUrl.includes('supabase.co') ||
     requestUrl.includes('/rest/v1/') ||
-    requestUrl.includes('/storage/v1/')
+    requestUrl.includes('/storage/v1/') ||
+    requestUrl.includes('github.com/') ||
+    requestUrl.includes('githubusercontent.com/') ||
+    requestUrl.endsWith('.apk')
   ) {
     return;
   }
@@ -322,12 +267,6 @@ self.addEventListener('fetch', (event) => {
               const copy = networkResponse.clone();
               caches.open(CACHE_NAME).then((cache) => {
                 cache.put(event.request, copy);
-                try {
-                  const decoded = decodeURIComponent(event.request.url);
-                  if (decoded !== event.request.url) {
-                    cache.put(decoded, networkResponse.clone());
-                  }
-                } catch {}
               });
             }
           }

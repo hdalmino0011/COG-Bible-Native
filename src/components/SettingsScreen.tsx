@@ -37,13 +37,15 @@ interface SettingsScreenProps {
   onUpdatePreferences: (updated: Partial<UserPreferences>) => void;
   bibleData?: BibleData;
   onShowToast?: (msg: string) => void;
+  onOpenInstallPage?: () => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   preferences,
   onUpdatePreferences,
   bibleData,
-  onShowToast
+  onShowToast,
+  onOpenInstallPage
 }) => {
   const [activeSection, setActiveSection] = useState<SettingsSection>('menu');
   const [isTestingNotification, setIsTestingNotification] = useState(false);
@@ -286,6 +288,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <ChevronRight className="w-4 h-4 text-[var(--slate-soft)] group-hover:text-[#C9A227] group-hover:translate-x-0.5 transition-all" />
                 </div>
               </button>
+
+              {/* Browser-Only Option: Install on iPhone or Android */}
+              {onOpenInstallPage && (
+                <button
+                  onClick={onOpenInstallPage}
+                  className="w-full p-4 bg-[var(--paper)] hover:bg-[#C9A227]/5 border border-[var(--line)] rounded-2xl shadow-xs flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-xl bg-[#0A84FF]/15 text-[#0A84FF] flex items-center justify-center shrink-0 group-hover:bg-[#0A84FF]/25 transition-colors">
+                      <Smartphone className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-serif font-bold text-sm sm:text-base text-[var(--ink)]">
+                        Install App on Phone
+                      </h3>
+                      <p className="text-xs text-[var(--slate-soft)] mt-0.5">
+                        iPhone (Safari Home Screen) &amp; Android APK setup
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[var(--slate-soft)] group-hover:text-[#C9A227] group-hover:translate-x-0.5 transition-all" />
+                </button>
+              )}
             </div>
           </div>
         )}

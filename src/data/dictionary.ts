@@ -339,7 +339,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
       sections: [
         {
           heading: 'Original State of Splendor and Wisdom',
-          content: 'Scripture reveals that before his catastrophic fall, this high-ranking angelic being was an anointed covering cherub established upon the holy mountain of God. He was described as the "seal of perfection, full of wisdom and perfect in beauty," adorned with every precious gemstone (Ezekiel 28:12-15).'
+          content: 'Scripture reveals that before his catastrophic fall, this high-ranking angelic being was an anointed covering cherub established upon the holy mountain of God. He was described as one who "sealest up the sum, full of wisdom, and perfect in beauty," adorned with every precious gemstone (Ezekiel 28:12-15).'
         },
         {
           heading: 'Iniquity and Self-Exaltation',
@@ -405,7 +405,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
         },
         {
           heading: 'Prince of the Air, Beelzebub, and Abaddon',
-          content: 'Paul identifies him as "the god of this world" who blinds the minds of unbelievers (2 Corinthians 4:4) and the "prince of the power of the air" (Ephesians 2:2). In the Gospels, he is associated with Beelzebub, prince of demons (Matthew 12:24), and in Revelation 9:11 as Abaddon (Hebrew) or Apollyon (Greek), meaning "The Destroyer."'
+          content: 'Paul identifies him as "the god of this world" who blinds the minds of unbelievers (2 Corinthians 4:4) and the "prince of the power of the air" (Ephesians 2:2). In the Gospels, he is associated with Beelzebub, prince of devils/demons (Matthew 12:24), and Revelation 9:11 names the king and angel of the bottomless pit Abaddon (Hebrew) or Apollyon (Greek), meaning "Destroyer."'
         }
       ],
       bibleReferences: [
@@ -453,12 +453,12 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
     category: 'Title',
     shortDefinition: 'Michael, chief prince and warrior archangel defending God\'s people, and Gabriel, divine messenger angel dispatched to interpret prophetic visions and announce messianic births.',
     origin: 'Hebrew (מִיכָאֵל, Mikha\'el - "Who is like God?" / גַּבְרִיאֵל, Gavri\'el - "Strength of God")',
-    references: 'Daniel 8:16, 9:21, 10:13, 21, 12:1, Luke 1:19, 26, Jude 9, Revelation 12:7',
+    references: 'Daniel 8:16, 9:21, 10:13, 21, 12:1, Luke 1:19, 26, Jude 1:9, Revelation 12:7',
     article: {
       sections: [
         {
           heading: 'Michael: Chief Prince and Defender',
-          content: 'Michael is designated in Scripture as "one of the chief princes" and "the great prince which standeth for the children of thy people" (Daniel 10:13, 12:1). In Jude 9, he is identified as the archangel contending with the devil. In Revelation 12:7, Michael leads the heavenly hosts in war against the dragon.'
+          content: 'Michael is designated in Scripture as "one of the chief princes" and "the great prince which standeth for the children of thy people" (Daniel 10:13, 12:1). In Jude 1:9, he is identified as the archangel contending with the devil. In Revelation 12:7, Michael leads the heavenly hosts in war against the dragon.'
         },
         {
           heading: 'Gabriel: Herald of Prophetic Truth',
@@ -473,7 +473,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
         'Daniel 12:1',
         'Luke 1:19',
         'Luke 1:26',
-        'Jude 9',
+        'Jude 1:9',
         'Revelation 12:7'
       ]
     }
@@ -484,12 +484,12 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
     category: 'Concept',
     shortDefinition: 'Rebellious spirits bound in chains of gloom or roaming as spiritual forces of wickedness opposing God\'s Kingdom.',
     origin: 'Hebrew (שֵׁדִים, Shedim) / Greek (Δαιμόνιον, Daimonion)',
-    references: '2 Peter 2:4, Jude 6, Ephesians 6:12, Matthew 8:28-34, Leviticus 17:7',
+    references: '2 Peter 2:4, Jude 1:6, Ephesians 6:12, Matthew 8:28-34, Leviticus 17:7',
     article: {
       sections: [
         {
           heading: 'Rebellion and Restraint',
-          content: 'Angels who kept not their first estate but left their own habitation are reserved in everlasting chains under darkness unto the judgment of the great day (Jude 6; 2 Peter 2:4).'
+          content: 'Angels who kept not their first estate but left their own habitation are reserved in everlasting chains under darkness unto the judgment of the great day (Jude 1:6; 2 Peter 2:4).'
         },
         {
           heading: 'Spiritual Warfare in the Present Age',
@@ -498,7 +498,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
       ],
       bibleReferences: [
         '2 Peter 2:4',
-        'Jude 6',
+        'Jude 1:6',
         'Ephesians 6:12',
         'Matthew 8:28-34',
         'Leviticus 17:7',
@@ -552,7 +552,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
       sections: [
         {
           heading: 'The Four Great Beasts from the Sea',
-          content: 'Daniel saw four predatory beasts rising out of the Mediterranean winds: 1. Lion with eagle\'s wings, plucked and made to stand as a man (Babylon); 2. Bear raised up on one side with three ribs in its mouth (Medo-Persia devouring Lydia, Babylon, and Egypt); 3. Leopard with four bird\'s wings and four heads (Greece under Alexander and its subsequent fourfold division among Cassander, Lysimachus, Seleucus, and Ptolemy) (Daniel 7:4-6; 8:8, 22).'
+          content: 'Daniel saw four great beasts rising out of the great sea stirred by the four winds of heaven (Daniel 7:2-3): 1. Lion with eagle\'s wings, plucked and made to stand as a man (Babylon); 2. Bear raised up on one side with three ribs in its mouth (Medo-Persia); 3. Leopard with four bird\'s wings and four heads (Greece and its fourfold division following Alexander among Cassander, Lysimachus, Seleucus, and Ptolemy) (Daniel 7:4-6; 8:8, 22).'
         },
         {
           heading: 'The Dreadful Fourth Beast and Ten Horns',
@@ -564,6 +564,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
         }
       ],
       bibleReferences: [
+        'Daniel 7:2-3',
         'Daniel 7:4',
         'Daniel 7:5',
         'Daniel 7:6',
@@ -1419,7 +1420,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
     category: 'Place',
     shortDefinition: 'Outer Court (Brazen Altar & Bronze Laver), Holy Place (Menorah, Table of Showbread, Altar of Incense), and Holy of Holies (Ark of the Covenant).',
     origin: 'Hebrew (חָצֵר, קֹדֶשׁ, קֹדֶשׁ הַקֳּדָשִׁים)',
-    references: 'Exodus 25:23-40, 26:31-34, 27:1-19, 30:1-21, Hebrews 9:1-7',
+    references: 'Exodus 25:23-40, 26:31-34, 27:1-19, 30:1-21, Leviticus 24:5-6, Hebrews 9:1-7',
     article: {
       sections: [
         {
@@ -1428,7 +1429,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
         },
         {
           heading: 'The Holy Place: Illumination, Sustenance, and Prayer',
-          content: 'The first sacred chamber contained three sacred articles: the Golden Menorah providing continuous light (Exodus 25:31-40), the Table of Showbread bearing twelve loaves of unleavened bread representing the twelve tribes (Exodus 25:23-30), and the Golden Altar of Incense burning fragrant spices symbolizing prayer (Exodus 30:1-10).'
+          content: 'The first sacred chamber contained three sacred articles: the Golden Menorah providing continuous light (Exodus 25:31-40), the Table of Showbread bearing twelve loaves representing the twelve tribes (Exodus 25:23-30; Leviticus 24:5-6), and the Golden Altar of Incense burning fragrant spices symbolizing prayer (Exodus 30:1-10).'
         },
         {
           heading: 'The Holy of Holies (Most Holy Place)',
@@ -1442,6 +1443,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
         'Exodus 30:1-10',
         'Exodus 30:17-21',
         'Leviticus 16:2',
+        'Leviticus 24:5-6',
         'Hebrews 9:1-7'
       ]
     }
@@ -1452,7 +1454,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
     category: 'Object',
     shortDefinition: 'Acacia-wood chest overlaid with gold, covered by the Mercy Seat with two cherubim, housing the Ten Commandments tablets, golden pot of manna, and Aaron\'s rod.',
     origin: 'Hebrew (אֲרוֹן הַבְּרִית, Aron HaBerit)',
-    references: 'Exodus 25:10-22, Exodus 16:33-34, Numbers 17:10, Deuteronomy 10:1-5, Hebrews 9:4',
+    references: 'Exodus 25:10-22, Exodus 16:33-34, Numbers 17:8-10, Deuteronomy 10:1-5, Hebrews 9:4',
     article: {
       sections: [
         {
@@ -1461,13 +1463,13 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
         },
         {
           heading: 'The Three Sacred Contents Inside the Ark',
-          content: 'Inside the Ark were placed: 1. The two stone tablets of the Ten Commandments written by the finger of God (Deuteronomy 10:1-5); 2. The golden pot containing an omer of miraculous manna preserved as a memorial (Exodus 16:33-34); 3. Aaron\'s rod that miraculously budded with blossoms and ripe almonds, confirming God\'s chosen priesthood (Numbers 17:10; Hebrews 9:4).'
+          content: 'Inside the Ark were placed: 1. The two stone tablets of the Ten Commandments written by the finger of God (Deuteronomy 10:1-5); 2. The golden pot containing an omer of miraculous manna preserved as a memorial (Exodus 16:33-34); 3. Aaron\'s rod that miraculously budded with blossoms and ripe almonds, confirming God\'s chosen priesthood (Numbers 17:8-10; Hebrews 9:4).'
         }
       ],
       bibleReferences: [
         'Exodus 25:10-22',
         'Exodus 16:33-34',
-        'Numbers 17:10',
+        'Numbers 17:8-10',
         'Deuteronomy 10:1-5',
         'Hebrews 9:4-5'
       ]
@@ -1597,7 +1599,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
     term: 'Oil',
     category: 'Concept',
     shortDefinition: 'Biblical symbol of holy anointing, divine consecration, spiritual light, healing, and the indwelling power of the Holy Spirit.',
-    origin: 'Hebrew (שֶׁמֶן, Shemen) / Greek (Ἔלαιον, Elaion)',
+    origin: 'Hebrew (שֶׁמֶן, Shemen) / Greek (Ἔλαιον, Elaion)',
     references: 'Exodus 30:25, 1 Samuel 16:13, Psalm 23:5, Matthew 25:3-4, James 5:14',
     article: {
       sections: [
@@ -1765,7 +1767,7 @@ export const DICTIONARY_DATA: DictionaryEntry[] = [
     term: 'The Lamb',
     category: 'Concept',
     shortDefinition: 'Biblical symbol of unblemished innocence, meekness, submission, and substitutionary sacrificial atonement fulfilled in Jesus Christ.',
-    origin: 'Hebrew (שֶׂה, Seh / כֶּבֶשׂ, Keves) / Greek (Ἀμνός, Amnos / Ἀρνíον, Arnion)',
+    origin: 'Hebrew (שֶׂה, Seh / כֶּבֶשׂ, Keves) / Greek (Ἀμνός, Amnos / Ἀρνίον, Arnion)',
     references: 'Genesis 22:7-8, Exodus 12:3-5, Isaiah 53:7, John 1:29, 36, Revelation 5:6',
     article: {
       sections: [

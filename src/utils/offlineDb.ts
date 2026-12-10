@@ -10,7 +10,7 @@ const DB_NAME = 'COG_BIBLE_OFFLINE_DB';
 const DB_VERSION = 1;
 const STORE_NAME = 'scripture_books';
 const CACHE_PREFIX = 'cog-bible-offline';
-const FALLBACK_CACHE_NAME = 'cog-bible-offline-v7.0.0';
+const FALLBACK_CACHE_NAME = 'cog-bible-offline-v12.0.0';
 const KNOWN_BOOK_NAMES = new Set(BIBLE_BOOKS.map(book => book.name));
 
 function openDB(): Promise<IDBDatabase> {
@@ -241,15 +241,13 @@ export async function saveBookToCacheStorage(bookName: string, data: BookChapter
     const targetCache = cacheNames.find(name => name.startsWith(CACHE_PREFIX)) || FALLBACK_CACHE_NAME;
     const cache = await caches.open(targetCache);
     const encoded = encodeURIComponent(bookName);
-    const urls = [...new Set([
-      './data/' + bookName + '.json',
-      'data/' + bookName + '.json',
-      './data/' + encoded + '.json',
-      'data/' + encoded + '.json'
-    ])];
-    await Promise.all(urls.map(url => cache.put(url, new Response(jsonStr, {
-      headers: { 'Content-Type': 'application/json; charset=utf-8' }
-    }))));
+    const canonicalUrl = './data/' + encoded + '.json';
+    await cache.put(
+      canonicalUrl,
+      new Response(jsonStr, {
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      })
+    );
     return true;
   } catch (error) {
     console.warn('[CacheStorage] Error saving book:', bookName, error);

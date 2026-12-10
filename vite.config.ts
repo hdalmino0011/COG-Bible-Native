@@ -12,55 +12,38 @@ function generateOfflineServiceWorker() {
     closeBundle() {
       const distDir = path.resolve(projectRoot, 'dist');
       if (!fs.existsSync(distDir)) return;
+
+      // Only precache core application shell bundles (CSS, main index JS, pdf worker) —
+      // NEVER precache 45MB+ of decorative JPGs or duplicate book chunks during SW install,
+      // which exceeds iOS Safari's strict Cache Storage quota.
+      // All 66 Bible books are stored once in IndexedDB (~16MB total) for 100% iOS offline reliability.
       const assetsDir = path.join(distDir, 'assets');
-      const builtAssets = fs.existsSync(assetsDir)
-        ? fs.readdirSync(assetsDir).flatMap((file) => [`./assets/${file}`, `assets/${file}`])
+      const coreShellAssets = fs.existsSync(assetsDir)
+        ? fs
+            .readdirSync(assetsDir)
+            .filter(
+              (file) =>
+                file.endsWith('.css') ||
+                /^index-.*\.(js|mjs)$/.test(file) ||
+                /^pdf\.worker.*\.(js|mjs)$/.test(file)
+            )
+            .map((file) => `./assets/${file}`)
         : [];
-      const publicDataDir = path.resolve(projectRoot, 'public/data');
-      const rawBibleFiles = fs.existsSync(publicDataDir)
-        ? fs.readdirSync(publicDataDir).filter((f) => f.endsWith('.json'))
-        : [];
-      const bibleData = rawBibleFiles.flatMap((file) => [
-        `./data/${file}`,
-        `data/${file}`,
-        `./data/${encodeURIComponent(file)}`,
-        `data/${encodeURIComponent(file)}`
-      ]);
-      const natureDir = path.resolve(projectRoot, 'public/images/nature');
-      const natureFiles = fs.existsSync(natureDir)
-        ? fs.readdirSync(natureDir).filter((f) => f.endsWith('.jpg'))
-        : [];
-      const natureImages = natureFiles.flatMap((file) => [
-        `./images/nature/${file}`,
-        `images/nature/${file}`
-      ]);
+
       const precache = Array.from(
         new Set([
           './',
-          '',
-          'index.html',
           './index.html',
-          'app-icon-192.png',
-          './app-icon-192.png',
-          'app-icon.png',
-          './app-icon.png',
-          'app-icon-maskable.png',
-          './app-icon-maskable.png',
-          'logo.jpg',
-          './logo.jpg',
-          'logo.png',
-          './logo.png',
-          'manifest.json',
           './manifest.json',
-          '404.html',
+          './app-icon-192.png',
+          './app-icon.png',
+          './app-icon-maskable.png',
+          './logo.jpg',
           './404.html',
-          '.nojekyll',
-          './.nojekyll',
-          ...bibleData,
-          ...natureImages,
-          ...builtAssets,
+          ...coreShellAssets,
         ])
       );
+
       const swSrc = path.resolve(projectRoot, 'public/sw.js');
       if (fs.existsSync(swSrc)) {
         const serviceWorker = fs.readFileSync(swSrc, 'utf8').replace(

@@ -41,7 +41,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     },
     {
       id: 'dictionary',
-      label: 'Dictionary',
+      label: 'Reference',
       icon: <BookOpen className="w-5 h-5" />
     },
     {

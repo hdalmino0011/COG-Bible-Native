@@ -1,22 +1,78 @@
-import React, { useState, useRef, useLayoutEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, ArrowLeft, ExternalLink, BookOpen } from 'lucide-react';
+import { Search, ArrowLeft, ExternalLink, BookOpen, BookMarked } from 'lucide-react';
 import { DICTIONARY_DATA } from '../data/dictionary';
-import { DictionaryEntry } from '../types';
+import { BookChapters, DictionaryEntry } from '../types';
+import { ConcordanceScreen } from './ConcordanceScreen';
+
+export type ReferenceSubTab = 'dictionary' | 'concordance';
 
 interface DictionaryScreenProps {
   onNavigateToVerse: (verseRef: string) => void;
+  onOpenExactVerse: (book: string, chapter: number, verse?: number) => void;
+  getBookData: (bookName: string) => Promise<BookChapters | null>;
+  useOriginalDivineName: boolean;
+  activeSubTab: ReferenceSubTab;
+  onSubTabChange: (tab: ReferenceSubTab) => void;
 }
 
-export const DictionaryScreen: React.FC<DictionaryScreenProps> = ({ onNavigateToVerse }) => {
+/**
+ * Extracts a clean lookup term from a Dictionary entry title for Concordance cross-linking.
+ * e.g. "Sabbath (Shabbat)" -> "Sabbath", "The Church of God" -> "Church of God"
+ */
+function extractConcordanceTermFromEntry(entry: DictionaryEntry): string {
+  let clean = entry.term
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .split('/')[0]
+    .replace(/^The\s+/i, '')
+    .trim();
+  // Limit very long doctrinal article titles to first 3 words for phrase search
+  const words = clean.split(/\s+/);
+  if (words.length > 3) {
+    clean = words.slice(0, 3).join(' ');
+  }
+  return clean;
+}
+
+export const DictionaryScreen: React.FC<DictionaryScreenProps> = ({
+  onNavigateToVerse,
+  onOpenExactVerse,
+  getBookData,
+  useOriginalDivineName,
+  activeSubTab,
+  onSubTabChange
+}) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [activeArticle, setActiveArticle] = useState<DictionaryEntry | null>(null);
+  const [hasOpenedConcordance, setHasOpenedConcordance] = useState(activeSubTab === 'concordance');
+  const [pendingConcordanceQuery, setPendingConcordanceQuery] = useState<string | undefined>(undefined);
 
   // Preserve scroll position when reading an article and returning to list
   const listScrollRef = useRef<HTMLDivElement>(null);
   const articleScrollRef = useRef<HTMLDivElement>(null);
   const savedScrollPos = useRef<number>(0);
+
+  const handleSwitchSubTab = useCallback(
+    (tab: ReferenceSubTab) => {
+      if (tab === 'concordance') {
+        setHasOpenedConcordance(true);
+      }
+      onSubTabChange(tab);
+    },
+    [onSubTabChange]
+  );
+
+  const handleLookupTermInConcordance = useCallback(
+    (entry: DictionaryEntry) => {
+      const term = extractConcordanceTermFromEntry(entry);
+      setActiveArticle(null);
+      setHasOpenedConcordance(true);
+      setPendingConcordanceQuery(term);
+      onSubTabChange('concordance');
+    },
+    [onSubTabChange]
+  );
 
   const categories = [
     'All',
@@ -88,20 +144,65 @@ export const DictionaryScreen: React.FC<DictionaryScreenProps> = ({ onNavigateTo
 
   // Double-check restore on layout effect when article is dismissed
   useLayoutEffect(() => {
-    if (!activeArticle && listScrollRef.current) {
+    if (!activeArticle && activeSubTab === 'dictionary' && listScrollRef.current) {
       listScrollRef.current.scrollTop = savedScrollPos.current;
     }
-  }, [activeArticle]);
+  }, [activeArticle, activeSubTab]);
 
   return (
     <div className="flex-1 relative min-h-0 flex flex-col bg-[var(--ivory)] overflow-hidden">
+      {/* ================= REFERENCE HUB SEGMENTED SWITCHER ================= */}
+      <div className="shrink-0 px-3 sm:px-6 pt-3 pb-1 max-w-4xl mx-auto w-full">
+        <div className="flex p-1 bg-white/75 dark:bg-white/5 backdrop-blur-md border border-[#E2DED2] dark:border-white/10 rounded-2xl shadow-2xs gap-1">
+          <button
+            type="button"
+            onClick={() => handleSwitchSubTab('dictionary')}
+            className={`flex-1 min-h-[40px] py-1.5 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              activeSubTab === 'dictionary'
+                ? 'bg-[#1B3A6B] dark:bg-[#C9A227] text-white dark:text-[#0E1B33] shadow-xs'
+                : 'text-gray-600 dark:text-slate-300 hover:text-[#0E1B33] dark:hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>Dictionary</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchSubTab('concordance')}
+            className={`flex-1 min-h-[40px] py-1.5 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              activeSubTab === 'concordance'
+                ? 'bg-[#1B3A6B] dark:bg-[#C9A227] text-white dark:text-[#0E1B33] shadow-xs'
+                : 'text-gray-600 dark:text-slate-300 hover:text-[#0E1B33] dark:hover:text-white'
+            }`}
+          >
+            <BookMarked className="w-3.5 h-3.5 shrink-0" />
+            <span>Concordance</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ================= TAB A: COMPLETE BIBLE CONCORDANCE ================= */}
+      {(hasOpenedConcordance || activeSubTab === 'concordance') && (
+        <div className={`flex-1 min-h-0 flex flex-col ${activeSubTab === 'concordance' ? '' : 'hidden'}`}>
+          <ConcordanceScreen
+            getBookData={getBookData}
+            useOriginalDivineName={useOriginalDivineName}
+            onNavigateToVerse={onOpenExactVerse}
+            initialQuery={pendingConcordanceQuery}
+            onConsumeInitialQuery={() => setPendingConcordanceQuery(undefined)}
+          />
+        </div>
+      )}
+
+      {/* ================= TAB B: BIBLE DICTIONARY ================= */}
+      <div className={`flex-1 relative min-h-0 flex flex-col overflow-hidden ${activeSubTab === 'dictionary' ? '' : 'hidden'}`}>
       {/* ================= 1. DICTIONARY LIST VIEW (always mounted to preserve scroll) ================= */}
       <div
         ref={listScrollRef}
         onScroll={(e) => {
           savedScrollPos.current = e.currentTarget.scrollTop;
         }}
-        className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 max-w-4xl mx-auto w-full pb-28 space-y-4"
+        className="flex-1 overflow-y-auto px-3 sm:px-6 py-3 max-w-4xl mx-auto w-full pb-28 space-y-4"
       >
         {/* Search Input */}
         <div className="relative">
@@ -185,14 +286,27 @@ export const DictionaryScreen: React.FC<DictionaryScreenProps> = ({ onNavigateTo
             ref={articleScrollRef}
             className="absolute inset-0 z-20 overflow-y-auto px-3 sm:px-6 py-4 bg-[var(--ivory)] max-w-4xl mx-auto w-full pb-28 space-y-6"
           >
-            {/* Back button */}
-            <button
-              onClick={handleCloseArticle}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#1B3A6B] text-white hover:bg-[#10203D] shadow-xs transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Dictionary
-            </button>
+            {/* Article Top Action Bar */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleCloseArticle}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#1B3A6B] text-white hover:bg-[#10203D] shadow-xs transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back to Dictionary
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleLookupTermInConcordance(activeArticle)}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-white/90 dark:bg-[#0E2240] text-[#1B3A6B] dark:text-[#E4C765] border border-[#E2DED2] dark:border-white/15 hover:border-[#C9A227] shadow-xs transition-colors cursor-pointer"
+                title="Find all occurrences of this term in the Bible Concordance"
+              >
+                <BookMarked className="w-3.5 h-3.5" />
+                Find in Concordance
+              </button>
+            </div>
 
             {/* Article Content Card */}
             <div className="bg-white dark:bg-[#142036] border border-[#E2DED2] dark:border-[#22314E] rounded-2xl p-5 sm:p-7 shadow-md space-y-6">
@@ -275,6 +389,7 @@ export const DictionaryScreen: React.FC<DictionaryScreenProps> = ({ onNavigateTo
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 };

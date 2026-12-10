@@ -1,13 +1,14 @@
 {
-  "name": "The Church of God Bible",
+  "id": "./",
+  "name": "COG (T.J.R) Bible",
   "short_name": "COG Bible",
-  "description": "The Church of God (Truth, Justice, and Righteousness) Bible App featuring Cebuano (Bugna) & English (KJV) parallel text, Bible Quiz, Dictionary, and customizable reading settings.",
+  "description": "The Church of God (Truth, Justice, and Righteousness) Offline Bible App with English (KJV), Cebuano (Bugna), and Filipino (ADB 1905) parallel text, Complete Concordance, Bible Dictionary, Lessons, and Quiz.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0E2143",
-  "theme_color": "#1B3A6B",
+  "background_color": "#071326",
+  "theme_color": "#071326",
   "icons": [
     {
       "src": "./app-icon-192.png",
