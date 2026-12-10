@@ -202,14 +202,16 @@ export const DAILY_VERSES: DailyVerse[] = [
   }
 ];
 
-export function getTodayVerse(): DailyVerse {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), 0, 0);
-  const diff = now.getTime() - start.getTime();
-  const oneDay = 1000 * 60 * 60 * 24;
-  const dayOfYear = Math.floor(diff / oneDay);
-  const index = dayOfYear % DAILY_VERSES.length;
+export function getVerseForDate(date: Date): DailyVerse {
+  const utcDay = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const utcYearStart = Date.UTC(date.getFullYear(), 0, 1);
+  const dayOfYear = Math.floor((utcDay - utcYearStart) / (1000 * 60 * 60 * 24));
+  const index = ((dayOfYear % DAILY_VERSES.length) + DAILY_VERSES.length) % DAILY_VERSES.length;
   return DAILY_VERSES[index];
+}
+
+export function getTodayVerse(): DailyVerse {
+  return getVerseForDate(new Date());
 }
 
 export function getRandomDailyVerse(bibleData?: BibleData): DailyVerse {

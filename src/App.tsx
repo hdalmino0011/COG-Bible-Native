@@ -66,7 +66,7 @@ import {
 
 import { BIBLE_BOOKS, normalizeBookName } from './data/books';
 import { BOOK_LOADERS } from './data/bookModules';
-import { getRandomDailyVerse } from './data/dailyVerses';
+import { getVerseForDate } from './data/dailyVerses';
 import {
   sendDailyVerseNotification,
   requestNotificationPermission,
@@ -74,7 +74,9 @@ import {
   recordNotificationDecision,
   checkHasNotificationPermission,
   scheduleNativeDailyRecurringNotification,
-  cancelNativeDailyRecurringNotification
+  cancelNativeDailyRecurringNotification,
+  extractVerseTargetFromNotification,
+  parseTimeString
 } from './utils/notifications';
 import { speakVerseText, stopSpeakingVerse, readChapterContinuously } from './utils/speech';
 import { formatVerseText } from './utils/divineName';
@@ -109,6 +111,8 @@ export default function App() {
   const [currentBook, setCurrentBook] = useState<string>('Genesis');
   const [currentChapter, setCurrentChapter] = useState<number>(1);
   const [targetVerseToScroll, setTargetVerseToScroll] = useState<number | null>(null);
+  const [scrollRequestNonce, setScrollRequestNonce] = useState<number>(0);
+  const openedViaDeepLinkRef = useRef<boolean>(false);
   const [referenceSubTab, setReferenceSubTab] = useState<ReferenceSubTab>('dictionary');
   const [hasVisitedReference, setHasVisitedReference] = useState(false);
 
@@ -267,7 +271,7 @@ export default function App() {
       const initialBookName = last?.book && BIBLE_BOOKS.some(b => b.name === last.book) ? last.book : 'Genesis';
       const initialChapterNum = last?.chapter || 1;
 
-      if (last?.book) {
+      if (last?.book && !openedViaDeepLinkRef.current) {
         setCurrentBook(initialBookName);
         setCurrentChapter(initialChapterNum);
       }
@@ -395,24 +399,51 @@ export default function App() {
     setTargetVerseToScroll(null);
   };
 
-  const handleNavigateToVerse = (bookName: string, chapter: number, verse?: number) => {
-    stopSpeakingVerse();
-    setIsSpeaking(false);
-    setSpeakingVerse(null);
-    const matchedBook = normalizeBookName(bookName) || bookName;
-    setCurrentBook(matchedBook);
-    setCurrentChapter(chapter);
-    if (verse) {
-      setTargetVerseToScroll(verse);
-    }
-    if (!bibleData[matchedBook]) {
-      loadSingleBook(matchedBook);
-    }
-    setSelectedBookForDetail(null);
-    setCurrentScreen('bible');
-    setSelectedVerse(null);
-    showToast(`Opened ${matchedBook} ${chapter}${verse ? `:${verse}` : ''}`);
-  };
+  const handleNavigateToVerse = useCallback(
+    (
+      bookName: string,
+      chapter: number,
+      verse?: number,
+      options?: { fromDeepLink?: boolean }
+    ) => {
+      stopSpeakingVerse();
+      setIsSpeaking(false);
+      setSpeakingVerse(null);
+
+      const matchedBook = normalizeBookName(bookName) || bookName;
+      const safeChapter = Math.max(1, Math.floor(Number(chapter) || 1));
+      const safeVerse =
+        verse !== undefined && verse !== null && Number.isFinite(Number(verse))
+          ? Math.max(1, Math.floor(Number(verse)))
+          : undefined;
+
+      if (options?.fromDeepLink) {
+        openedViaDeepLinkRef.current = true;
+        setShowInstallLanding(false);
+        setShowSplash(false);
+      }
+
+      setCurrentBook(matchedBook);
+      setCurrentChapter(safeChapter);
+      setTargetVerseToScroll(safeVerse ?? null);
+      setScrollRequestNonce((n) => n + 1);
+
+      if (!bibleDataRef.current[matchedBook]) {
+        loadSingleBook(matchedBook);
+      }
+
+      setSelectedBookForDetail(null);
+      setIsSearchOpen(false);
+      setActiveNoteVerse(null);
+      setSelectedVerse(null);
+      setCurrentScreen('bible');
+      showToast(`Opened ${matchedBook} ${safeChapter}${safeVerse ? `:${safeVerse}` : ''}`);
+    },
+    [loadSingleBook, showToast]
+  );
+
+  const navigateToVerseRef = useRef(handleNavigateToVerse);
+  navigateToVerseRef.current = handleNavigateToVerse;
 
   const handleNavigateFromRefString = (refString: string) => {
     const match = refString.match(/^(\d?\s*[a-zA-ZÀ-ÿ\s-]+?)\s+(\d+)(?::(\d+))?/i);
@@ -426,7 +457,7 @@ export default function App() {
     handleNavigateToVerse(bookName, chapter, verse);
   };
 
-  // Notification routing listeners
+  // Notification & deep-link routing listeners (Web hash, CustomEvent, ServiceWorker, and Native Capacitor)
   useEffect(() => {
     const parseAndRouteHash = () => {
       const hash = window.location.hash;
@@ -435,8 +466,8 @@ export default function App() {
       if (match) {
         const book = decodeURIComponent(match[1]);
         const chapter = match[2] ? parseInt(match[2], 10) : 1;
-        const verse = match[3] ? parseInt(match[3], 10) : undefined;
-        handleNavigateToVerse(book, chapter, verse);
+        const verse = match[3] ? parseInt(match[3], 10) : 1;
+        navigateToVerseRef.current(book, chapter, verse, { fromDeepLink: true });
       }
     };
 
@@ -445,9 +476,11 @@ export default function App() {
 
     const handleCustomNav = (e: Event) => {
       const customEvent = e as CustomEvent<{ book: string; chapter: number; verse?: number }>;
-      if (customEvent.detail) {
+      if (customEvent.detail?.book) {
         const { book, chapter, verse } = customEvent.detail;
-        handleNavigateToVerse(book, chapter, verse);
+        navigateToVerseRef.current(book, Number(chapter) || 1, Number(verse) || 1, {
+          fromDeepLink: true
+        });
       }
     };
     window.addEventListener('cog-navigate-verse', handleCustomNav);
@@ -455,57 +488,110 @@ export default function App() {
     const handleSWMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'NAVIGATE_TO_VERSE') {
         const { book, chapter, verse } = event.data;
-        handleNavigateToVerse(book, chapter, verse);
+        if (book) {
+          navigateToVerseRef.current(book, Number(chapter) || 1, Number(verse) || 1, {
+            fromDeepLink: true
+          });
+        }
       }
     };
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', handleSWMessage);
     }
 
+    // Native Capacitor notification tap listener (registered once on mount so cold-start retained taps are never dropped)
+    let nativeListenerHandle: { remove: () => Promise<void> } | null = null;
+    let isDisposed = false;
+
+    if (Capacitor.isNativePlatform()) {
+      LocalNotifications.addListener('localNotificationActionPerformed', (notificationAction) => {
+        const target = extractVerseTargetFromNotification(notificationAction?.notification);
+        if (target) {
+          navigateToVerseRef.current(target.book, target.chapter, target.verse, {
+            fromDeepLink: true
+          });
+        }
+      })
+        .then((handle) => {
+          if (isDisposed) {
+            handle.remove().catch(() => {});
+          } else {
+            nativeListenerHandle = handle;
+          }
+        })
+        .catch((err) => {
+          console.error('Error attaching native notification tap listener:', err);
+        });
+    }
+
     return () => {
+      isDisposed = true;
       window.removeEventListener('hashchange', parseAndRouteHash);
       window.removeEventListener('cog-navigate-verse', handleCustomNav);
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', handleSWMessage);
       }
+      if (nativeListenerHandle) {
+        nativeListenerHandle.remove().catch(() => {});
+      }
     };
   }, []);
 
-  // Check and prompt user for notification permissions on app launch
+  // Check permissions and keep exact 30-day rolling native schedule synced on launch & resume
   useEffect(() => {
     if (showSplash) return;
 
-    const timer = setTimeout(async () => {
+    const syncNativeSchedule = async () => {
       if (Capacitor.isNativePlatform()) {
-        // On native mobile (Android): newly installed app asks directly for system notification permission
         if (shouldPromptForNotifications()) {
           try {
             const state = await requestNotificationPermission();
             if (state === 'granted') {
               handleUpdatePreferences({ dailyVerseNotification: true });
-              scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
+              await scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
             }
           } catch (e) {
             console.error('Error requesting native permissions:', e);
           }
         } else {
-          // If already granted, ensure native recurring daily alarm is armed if enabled, or canceled if disabled
           const hasPerm = await checkHasNotificationPermission();
           if (hasPerm && preferences.dailyVerseNotification) {
-            scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
+            await scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
           } else if (!preferences.dailyVerseNotification) {
-            cancelNativeDailyRecurringNotification();
+            await cancelNativeDailyRecurringNotification();
           }
         }
       } else {
-        // On Web platform: show permission modal if not decided
         if (shouldPromptForNotifications()) {
           setShowNotificationPrompt(true);
         }
       }
-    }, 800);
+    };
 
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      syncNativeSchedule();
+    }, 600);
+
+    // Re-top-up the rolling 30-day schedule whenever the native app returns to foreground
+    const handleVisibilityResume = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Capacitor.isNativePlatform() &&
+        preferences.dailyVerseNotification
+      ) {
+        checkHasNotificationPermission().then((hasPerm) => {
+          if (hasPerm) {
+            scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
+          }
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityResume);
+
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityResume);
+    };
   }, [showSplash, preferences.dailyVerseNotification, preferences.notificationTime]);
 
   const handleAllowNotifications = async () => {
@@ -514,7 +600,7 @@ export default function App() {
       handleUpdatePreferences({ dailyVerseNotification: true });
       showToast('🔔 Daily Scripture notifications enabled!');
       if (Capacitor.isNativePlatform()) {
-        scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
+        await scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
       }
     } else {
       showToast('You can enable notifications anytime in Settings.');
@@ -527,55 +613,53 @@ export default function App() {
     setShowNotificationPrompt(false);
   };
 
-  // Handle native notification click when app is opened from notification drawer
+  // Web / PWA exact-minute daily verse trigger (Native Android/iOS uses OS AlarmManager directly)
   useEffect(() => {
-    if (Capacitor.isNativePlatform()) {
-      LocalNotifications.addListener('localNotificationActionPerformed', (notificationAction) => {
-        const extra = notificationAction.notification.extra;
-        if (extra && extra.book && extra.chapter) {
-          handleNavigateToVerse(extra.book, extra.chapter, extra.verse || 1);
-        }
-      });
+    if (
+      Capacitor.isNativePlatform() ||
+      !preferences.dailyVerseNotification ||
+      typeof window === 'undefined'
+    ) {
+      return;
     }
-  }, [handleNavigateToVerse]);
-
-  // Daily notification scheduled trigger
-  // Only fires when the exact scheduled time is reached, never randomly hours later on app open
-  useEffect(() => {
-    if (!preferences.dailyVerseNotification || typeof window === 'undefined') return;
 
     const checkAndTriggerDailyVerse = () => {
       try {
-        const lastSentKey = 'cog_daily_verse_last_date';
-        const todayStr = new Date().toDateString();
-        const lastSentDate = localStorage.getItem(lastSentKey);
-
+        const lastSlotKey = 'cog_daily_verse_last_slot';
         const targetTime = preferences.notificationTime || '07:00';
-        const [targetHour, targetMin] = targetTime.split(':').map(Number);
+        const { hour: targetHour, minute: targetMin } = parseTimeString(targetTime);
         const now = new Date();
         const currentHour = now.getHours();
         const currentMin = now.getMinutes();
 
-        // Exact match check: Only trigger when current clock matches the exact scheduled hour & minute
-        const isExactTimeToNotify = currentHour === targetHour && currentMin === targetMin;
+        if (currentHour === targetHour && currentMin === targetMin) {
+          const yyyy = now.getFullYear();
+          const mm = String(now.getMonth() + 1).padStart(2, '0');
+          const dd = String(now.getDate()).padStart(2, '0');
+          const hh = String(targetHour).padStart(2, '0');
+          const min = String(targetMin).padStart(2, '0');
+          const currentSlot = `${yyyy}-${mm}-${dd}|${hh}:${min}`;
 
-        if (isExactTimeToNotify && lastSentDate !== todayStr) {
-          // Record today immediately to prevent any duplicate trigger during this minute
-          localStorage.setItem(lastSentKey, todayStr);
-          checkHasNotificationPermission().then((hasPerm) => {
-            if (hasPerm) {
-              const verse = getRandomDailyVerse(bibleDataRef.current);
-              sendDailyVerseNotification(verse, `📖 Daily Verse: ${verse.book} ${verse.chapter}:${verse.verse}`);
-            }
-          });
+          if (localStorage.getItem(lastSlotKey) !== currentSlot) {
+            localStorage.setItem(lastSlotKey, currentSlot);
+            checkHasNotificationPermission().then((hasPerm) => {
+              if (hasPerm) {
+                const verse = getVerseForDate(now);
+                sendDailyVerseNotification(
+                  verse,
+                  `📖 Daily Verse: ${verse.book} ${verse.chapter}:${verse.verse}`
+                );
+              }
+            });
+          }
         }
       } catch (err) {
         console.error('Error checking daily verse notification', err);
       }
     };
 
-    // Check every 30 seconds for exact minute alignment
-    const intervalTimer = setInterval(checkAndTriggerDailyVerse, 30000);
+    // Poll every 5 seconds so Web/PWA fires right at the exact preferred minute
+    const intervalTimer = setInterval(checkAndTriggerDailyVerse, 5000);
     checkAndTriggerDailyVerse();
 
     return () => {
@@ -814,8 +898,10 @@ export default function App() {
         <Splash
           onComplete={() => {
             setShowSplash(false);
-            setCurrentScreen('books');
-            setSelectedBookForDetail(null);
+            if (!openedViaDeepLinkRef.current) {
+              setCurrentScreen('books');
+              setSelectedBookForDetail(null);
+            }
           }}
         />
       )}
@@ -881,6 +967,8 @@ export default function App() {
             notesVerses={currentChapterNotes}
             onOpenNoteForVerse={(vNum) => setActiveNoteVerse(vNum)}
             targetVerseToScroll={targetVerseToScroll}
+            scrollRequestNonce={scrollRequestNonce}
+            isVisible={currentScreen === 'bible'}
             isSpeaking={isSpeaking}
             speakingVerse={speakingVerse}
             speakingLanguage={speakingLanguage}

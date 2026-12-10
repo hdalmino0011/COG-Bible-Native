@@ -34,6 +34,8 @@ interface BibleReaderProps {
   notesVerses: Set<number>;
   onOpenNoteForVerse: (verseNum: number) => void;
   targetVerseToScroll?: number | null;
+  scrollRequestNonce?: number;
+  isVisible?: boolean;
   isSpeaking?: boolean;
   speakingVerse?: number | null;
   speakingLanguage?: 'english' | 'tagalog';
@@ -254,6 +256,8 @@ export const BibleReader: React.FC<BibleReaderProps> = ({
   bookmarkedVerses,
   notesVerses,
   targetVerseToScroll,
+  scrollRequestNonce = 0,
+  isVisible = true,
   isSpeaking = false,
   speakingVerse = null,
   speakingLanguage = 'english',
@@ -265,22 +269,34 @@ export const BibleReader: React.FC<BibleReaderProps> = ({
   const chapterVerses: VerseItem[] = bibleData[currentBook]?.[currentChapter] || [];
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Auto scroll to target verse if requested
+  // Auto scroll to target verse reliably (including cold-start notification taps & tab switches)
   useEffect(() => {
-    if (targetVerseToScroll && chapterVerses.length > 0 && containerRef.current) {
-      const timer = setTimeout(() => {
+    if (!isVisible || !targetVerseToScroll || chapterVerses.length === 0 || !containerRef.current) {
+      return;
+    }
+
+    let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+    let rafId = 0;
+
+    const timer = setTimeout(() => {
+      rafId = window.requestAnimationFrame(() => {
         const el = document.getElementById(`verse-row-${targetVerseToScroll}`);
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          el.classList.add('bg-[#C9A227]/20');
-          setTimeout(() => {
-            el.classList.remove('bg-[#C9A227]/20');
-          }, 2500);
+          el.classList.add('bg-[#C9A227]/25', 'ring-1', 'ring-[#C9A227]/70');
+          highlightTimer = setTimeout(() => {
+            el.classList.remove('bg-[#C9A227]/25', 'ring-1', 'ring-[#C9A227]/70');
+          }, 3000);
         }
-      }, 150);
-      return () => clearTimeout(timer);
-    }
-  }, [targetVerseToScroll, currentBook, currentChapter, chapterVerses.length]);
+      });
+    }, 120);
+
+    return () => {
+      clearTimeout(timer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (highlightTimer) clearTimeout(highlightTimer);
+    };
+  }, [targetVerseToScroll, scrollRequestNonce, isVisible, currentBook, currentChapter, chapterVerses.length]);
 
   // Smoothly follow active verse during wise man audio narration
   useEffect(() => {

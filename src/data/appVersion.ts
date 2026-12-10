@@ -4,16 +4,22 @@
  * whenever publishing a new release.
  */
 
-export const APP_VERSION = '1.3.0';
-export const APP_BUILD_NUMBER = 4;
+export const APP_VERSION = '1.3.1';
+export const APP_BUILD_NUMBER = 5;
 
 export const APP_BUILD_ID: string =
   typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev';
 
 export const APP_RELEASE_NOTES =
-  'Fixed Android top and bottom safe-area spacing and added in-app Software Update checker.';
+  'Fixed Software Update checker reliability, exact-time Daily Bible Verse notifications, and direct tap-to-verse navigation.';
 
 export const OFFICIAL_SITE_ORIGIN = 'https://cog-tjr-bible-app.online';
+
+export const GITHUB_RAW_VERSION_URL =
+  'https://raw.githubusercontent.com/hdalmino0011/COG-Bible-Native/main/public/version.json';
+
+export const GITHUB_RELEASE_VERSION_URL =
+  'https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/version.json';
 
 export const ANDROID_APK_DOWNLOAD_URL =
   'https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/cog-tjr-bible-offline.apk';

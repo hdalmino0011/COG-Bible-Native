@@ -38,9 +38,15 @@ import {
   sendDailyVerseNotification,
   isNotificationSupported,
   scheduleNativeDailyRecurringNotification,
-  cancelNativeDailyRecurringNotification
+  cancelNativeDailyRecurringNotification,
+  checkExactAlarmPermission,
+  openExactAlarmSettings,
+  formatNotificationTimeDisplay,
+  getNextScheduledTriggerDate,
+  ExactAlarmPermissionState
 } from '../utils/notifications';
 import { getRandomDailyVerse } from '../data/dailyVerses';
+import { Capacitor } from '@capacitor/core';
 import { EMBEDDED_LOGO_DATA_URI } from '../data/logoAsset';
 
 type SettingsSection = 'menu' | 'display' | 'notifications' | 'updates' | 'privacy' | 'about';
@@ -74,6 +80,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [activeSection, setActiveSection] = useState<SettingsSection>('menu');
   const [isTestingNotification, setIsTestingNotification] = useState(false);
   const [permStatus, setPermStatus] = useState(getNotificationPermissionStatus());
+  const [exactAlarmStatus, setExactAlarmStatus] = useState<ExactAlarmPermissionState>('granted');
 
   // Software Update state
   const [updatePhase, setUpdatePhase] = useState<UpdatePhase>('idle');
@@ -88,7 +95,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   useEffect(() => {
     getAsyncNotificationPermissionStatus().then((status) => setPermStatus(status));
+    checkExactAlarmPermission().then((status) => setExactAlarmStatus(status));
   }, []);
+
+  useEffect(() => {
+    if (activeSection === 'notifications') {
+      getAsyncNotificationPermissionStatus().then((status) => setPermStatus(status));
+      checkExactAlarmPermission().then((status) => setExactAlarmStatus(status));
+    }
+  }, [activeSection]);
 
   const handleCheckForUpdates = async () => {
     setUpdatePhase('checking');
@@ -176,6 +191,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     { id: 'xxlarge', label: 'XX-Large', preview: '22px' }
   ];
 
+  const formatNextDayLabel = (timeStr: string): string => {
+    const nextDate = getNextScheduledTriggerDate(timeStr);
+    const now = new Date();
+    const isToday =
+      nextDate.getFullYear() === now.getFullYear() &&
+      nextDate.getMonth() === now.getMonth() &&
+      nextDate.getDate() === now.getDate();
+    return `${formatNotificationTimeDisplay(timeStr)} (${isToday ? 'Today' : 'Tomorrow'})`;
+  };
+
   const handleToggleNotifications = async () => {
     const nextState = !preferences.dailyVerseNotification;
     if (nextState && isNotificationSupported()) {
@@ -189,15 +214,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         }
       }
     }
+    const scheduledTime = preferences.notificationTime || '07:00';
     onUpdatePreferences({ dailyVerseNotification: nextState });
     if (nextState) {
-      scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
+      await scheduleNativeDailyRecurringNotification(scheduledTime);
     } else {
-      cancelNativeDailyRecurringNotification();
+      await cancelNativeDailyRecurringNotification();
     }
-    const currentStatus = await getAsyncNotificationPermissionStatus();
+    const [currentStatus, exactStatus] = await Promise.all([
+      getAsyncNotificationPermissionStatus(),
+      checkExactAlarmPermission()
+    ]);
     setPermStatus(currentStatus);
-    onShowToast?.(nextState ? `🔔 Daily notifications set for ${preferences.notificationTime || '07:00'}` : 'Daily Scripture Notifications turned off');
+    setExactAlarmStatus(exactStatus);
+    onShowToast?.(
+      nextState
+        ? `🔔 Daily verse set for ${formatNextDayLabel(scheduledTime)}`
+        : 'Daily Scripture Notifications turned off'
+    );
   };
 
   const handleTestNotification = async () => {
@@ -315,7 +349,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       : 'bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300'
                   }`}>
                     {preferences.dailyVerseNotification
-                      ? (preferences.notificationTime || '07:00')
+                      ? formatNotificationTimeDisplay(preferences.notificationTime || '07:00')
                       : 'Off'}
                   </span>
                   <ChevronRight className="w-4 h-4 text-[var(--slate-soft)] group-hover:text-[#C9A227] group-hover:translate-x-0.5 transition-all" />
@@ -616,17 +650,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       <input
                         type="time"
                         value={preferences.notificationTime || '07:00'}
-                        onChange={(e) => {
+                        onChange={async (e) => {
                           const newTime = e.target.value;
+                          if (!newTime || !/^\d{2}:\d{2}$/.test(newTime)) return;
                           onUpdatePreferences({ notificationTime: newTime });
                           if (preferences.dailyVerseNotification) {
-                            scheduleNativeDailyRecurringNotification(newTime);
-                            onShowToast?.(`Daily notification set for ${newTime}`);
+                            await scheduleNativeDailyRecurringNotification(newTime);
+                            const exactStatus = await checkExactAlarmPermission();
+                            setExactAlarmStatus(exactStatus);
+                            onShowToast?.(`🔔 Next daily verse: ${formatNextDayLabel(newTime)}`);
                           }
                         }}
                         className="w-24 sm:w-28 max-w-[120px] px-2 py-1.5 text-xs font-semibold rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[var(--ink)] font-mono focus:outline-none focus:ring-1 focus:ring-[#C9A227] cursor-pointer text-center shadow-2xs"
                       />
                     </div>
+                  </div>
+
+                  {/* Next Scheduled Summary */}
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--ivory)] border border-[var(--line)] text-[11px] text-[var(--slate-soft)]">
+                    <span>Next Scheduled Verse:</span>
+                    <span className="font-semibold text-[var(--ink)] tabular-nums">
+                      {formatNextDayLabel(preferences.notificationTime || '07:00')}
+                    </span>
                   </div>
 
                   {/* Permission Status */}
@@ -645,6 +690,32 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       {permStatus === 'granted' ? 'Active & Ready' : 'Permission Required'}
                     </span>
                   </div>
+
+                  {/* Exact Alarm Setting Row (shown on Android only if exact alarms are restricted) */}
+                  {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && exactAlarmStatus !== 'granted' && (
+                    <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
+                      <div className="text-xs text-[var(--slate)] leading-snug">
+                        <p className="font-semibold text-[var(--ink)]">Exact Time Alarm Needed</p>
+                        <p className="text-[11px] text-[var(--slate-soft)]">
+                          Allow exact alarms so daily verses arrive on the exact minute.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const next = await openExactAlarmSettings();
+                          setExactAlarmStatus(next);
+                          if (next === 'granted') {
+                            await scheduleNativeDailyRecurringNotification(preferences.notificationTime || '07:00');
+                            onShowToast?.('Exact time alarms enabled!');
+                          }
+                        }}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#0E1B33] text-[11px] font-bold cursor-pointer active:scale-95 transition-all"
+                      >
+                        Allow
+                      </button>
+                    </div>
+                  )}
 
                   {/* Small Centered Test Notification Button */}
                   <div className="flex justify-center pt-1 pb-0.5">
@@ -857,7 +928,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       Checking for updates...
                     </p>
                     <p className="text-xs text-[var(--slate-soft)] mt-0.5">
-                      Verifying the latest release from cog-tjr-bible-app.online
+                      Checking official COG (T.J.R) Bible release servers...
                     </p>
                   </div>
                 </div>

@@ -3,6 +3,7 @@
 declare const __APP_BUILD_ID__: string;
 
 interface COGAppUpdaterNativeBridge {
+  fetchVersionManifest?: (requestId: string, manifestUrl: string) => void;
   downloadAndInstallApk: (apkUrl: string) => void;
   installDownloadedApk: () => boolean;
   restartApp: () => void;

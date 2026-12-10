@@ -9,8 +9,8 @@ const BUILD_ID = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
 
 function readAppVersionMeta() {
   const fallback = {
-    version: '1.3.0',
-    buildNumber: 4,
+    version: '1.3.1',
+    buildNumber: 5,
     notes: 'Latest COG (T.J.R) Bible update.'
   };
   try {
@@ -37,6 +37,12 @@ function generateOfflineServiceWorker() {
     closeBundle() {
       const distDir = path.resolve(projectRoot, 'dist');
       if (!fs.existsSync(distDir)) return;
+
+      // Preserve custom domain CNAME in dist for GitHub Pages Actions deployments
+      const rootCname = path.resolve(projectRoot, 'CNAME');
+      if (fs.existsSync(rootCname)) {
+        fs.copyFileSync(rootCname, path.join(distDir, 'CNAME'));
+      }
 
       // Emit fresh dist/version.json with exact version, buildNumber, and buildId
       const meta = readAppVersionMeta();

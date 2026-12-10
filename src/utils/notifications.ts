@@ -1,10 +1,200 @@
-import { LocalNotifications } from '@capacitor/local-notifications';
+import { LocalNotifications, LocalNotificationSchema } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
-import { DailyVerse, getTodayVerse } from '../data/dailyVerses';
+import { DailyVerse, getTodayVerse, getVerseForDate } from '../data/dailyVerses';
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'default' | 'unsupported';
+export type ExactAlarmPermissionState = 'granted' | 'denied' | 'prompt';
+
+export interface NotificationVerseTarget {
+  book: string;
+  chapter: number;
+  verse: number;
+}
 
 const PROMPT_DECISION_KEY = 'cog_notifications_prompt_decision';
+
+export const DAILY_VERSE_CHANNEL_ID = 'cog_daily_verse';
+const LEGACY_DAILY_NOTIFICATION_ID = 777;
+const DAILY_SCHEDULE_BASE_ID = 7700;
+const DAILY_SCHEDULE_DAYS = 30;
+
+let channelInitialized = false;
+// Serialize schedule/cancel calls so rapid time changes or startup hooks never race
+let nativeScheduleQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueNativeScheduleOp<T>(op: () => Promise<T>): Promise<T> {
+  const next = nativeScheduleQueue.then(op, op);
+  nativeScheduleQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+export function parseTimeString(timeStr?: string): { hour: number; minute: number } {
+  const parts = (timeStr || '07:00').split(':');
+  const rawHour = parseInt(parts[0] || '7', 10);
+  const rawMinute = parseInt(parts[1] || '0', 10);
+  const hour = Number.isNaN(rawHour) ? 7 : Math.min(Math.max(rawHour, 0), 23);
+  const minute = Number.isNaN(rawMinute) ? 0 : Math.min(Math.max(rawMinute, 0), 59);
+  return { hour, minute };
+}
+
+export function formatNotificationTimeDisplay(timeStr?: string): string {
+  const { hour, minute } = parseTimeString(timeStr);
+  const suffix = hour >= 12 ? 'PM' : 'AM';
+  const displayHour = hour % 12 === 0 ? 12 : hour % 12;
+  const displayMin = String(minute).padStart(2, '0');
+  return `${displayHour}:${displayMin} ${suffix}`;
+}
+
+/**
+ * Computes the next exact local trigger Date for the user's preferred HH:mm time.
+ * If the chosen time is still ahead today (> 1 second from now), schedules today;
+ * otherwise schedules for tomorrow at the exact hour:minute:00.000.
+ */
+export function getNextScheduledTriggerDate(timeStr?: string, fromDate: Date = new Date()): Date {
+  const { hour, minute } = parseTimeString(timeStr);
+  const candidate = new Date(
+    fromDate.getFullYear(),
+    fromDate.getMonth(),
+    fromDate.getDate(),
+    hour,
+    minute,
+    0,
+    0
+  );
+  if (candidate.getTime() <= fromDate.getTime() + 1000) {
+    return new Date(
+      fromDate.getFullYear(),
+      fromDate.getMonth(),
+      fromDate.getDate() + 1,
+      hour,
+      minute,
+      0,
+      0
+    );
+  }
+  return candidate;
+}
+
+function buildVerseNotificationBody(v: DailyVerse): string {
+  if (v.ceb && v.en && v.ceb !== v.en) {
+    return `[Cebuano Bugna]\n${v.ceb}\n\n[KJV]\n${v.en}`;
+  }
+  return v.ceb || v.en || '';
+}
+
+function buildVerseHashTarget(book: string, chapter: number, verse: number): string {
+  return `bible?book=${encodeURIComponent(book)}&chapter=${chapter}&verse=${verse}`;
+}
+
+/**
+ * Safely extracts { book, chapter, verse } from a native or web notification payload,
+ * handling numbers, stringified numbers, URL hash strings, or title/summary references.
+ */
+export function extractVerseTargetFromNotification(notification?: {
+  extra?: Record<string, unknown>;
+  title?: string;
+  summaryText?: string;
+}): NotificationVerseTarget | null {
+  if (!notification) return null;
+
+  const extra = notification.extra || {};
+  const rawBook = typeof extra.book === 'string' ? extra.book.trim() : '';
+  const rawChapter = Number(extra.chapter);
+  const rawVerse = Number(extra.verse);
+
+  if (rawBook && Number.isFinite(rawChapter) && rawChapter >= 1) {
+    return {
+      book: rawBook,
+      chapter: Math.floor(rawChapter),
+      verse: Number.isFinite(rawVerse) && rawVerse >= 1 ? Math.floor(rawVerse) : 1
+    };
+  }
+
+  // Fallback 1: Parse extra.url query/hash parameters
+  if (typeof extra.url === 'string') {
+    const urlMatch = extra.url.match(/book=([^&#]+)(?:&chapter=(\d+))?(?:&verse=(\d+))?/i);
+    if (urlMatch) {
+      return {
+        book: decodeURIComponent(urlMatch[1]),
+        chapter: urlMatch[2] ? parseInt(urlMatch[2], 10) : 1,
+        verse: urlMatch[3] ? parseInt(urlMatch[3], 10) : 1
+      };
+    }
+  }
+
+  // Fallback 2: Parse summaryText or title (e.g. "1 Timothy 3:15" or "Daily Verse: John 14:6")
+  const textCandidates = [notification.summaryText, notification.title].filter(
+    (s): s is string => typeof s === 'string' && s.trim().length > 0
+  );
+  for (const text of textCandidates) {
+    const cleaned = text.replace(/^.*?:\s*/, '').replace(/^📖\s*/, '').trim();
+    const refMatch = cleaned.match(/^((?:[1-3]\s+)?[A-Za-z][A-Za-z\s]*?)\s+(\d+):(\d+)/);
+    if (refMatch) {
+      return {
+        book: refMatch[1].trim(),
+        chapter: parseInt(refMatch[2], 10),
+        verse: parseInt(refMatch[3], 10)
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Ensures the dedicated high-importance Android NotificationChannel exists
+ * so daily Bible verse notifications arrive on time with sound & heads-up visibility.
+ */
+export async function ensureNotificationChannel(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  if (channelInitialized) return;
+  try {
+    await LocalNotifications.createChannel({
+      id: DAILY_VERSE_CHANNEL_ID,
+      name: 'Daily Bible Verse',
+      description: 'Scheduled daily scripture notifications at your chosen time',
+      importance: 4,
+      visibility: 1,
+      lights: true,
+      lightColor: '#C9A227',
+      vibration: true
+    });
+    channelInitialized = true;
+  } catch (err) {
+    console.warn('Could not create Android notification channel:', err);
+  }
+}
+
+export async function checkExactAlarmPermission(): Promise<ExactAlarmPermissionState> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return 'granted';
+  }
+  try {
+    const status = await LocalNotifications.checkExactNotificationSetting();
+    if (status.exact_alarm === 'granted') return 'granted';
+    if (status.exact_alarm === 'denied') return 'denied';
+    return 'prompt';
+  } catch {
+    return 'granted';
+  }
+}
+
+export async function openExactAlarmSettings(): Promise<ExactAlarmPermissionState> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return 'granted';
+  }
+  try {
+    const status = await LocalNotifications.changeExactNotificationSetting();
+    if (status.exact_alarm === 'granted') return 'granted';
+    if (status.exact_alarm === 'denied') return 'denied';
+    return 'prompt';
+  } catch {
+    return 'denied';
+  }
+}
 
 export function isNotificationSupported(): boolean {
   if (Capacitor.isNativePlatform()) return true;
@@ -29,7 +219,6 @@ export async function checkHasNotificationPermission(): Promise<boolean> {
 
 export function getNotificationPermissionStatus(): NotificationPermissionState {
   if (Capacitor.isNativePlatform()) {
-    // Synchronous probe; on native we assume default if not checked or granted
     try {
       const decision = localStorage.getItem(PROMPT_DECISION_KEY);
       if (decision === 'granted') return 'granted';
@@ -78,6 +267,7 @@ export function recordNotificationDecision(decision: 'granted' | 'denied' | 'lat
 export async function requestNotificationPermission(): Promise<NotificationPermissionState> {
   if (Capacitor.isNativePlatform()) {
     try {
+      await ensureNotificationChannel();
       const res = await LocalNotifications.requestPermissions();
       const state: NotificationPermissionState = res.display === 'granted' ? 'granted' : 'denied';
       recordNotificationDecision(state);
@@ -92,11 +282,13 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   try {
     let result: string;
     const requestResult = Notification.requestPermission();
-    if (requestResult && typeof (requestResult as any).then === 'function') {
+    if (requestResult && typeof (requestResult as Promise<string>).then === 'function') {
       result = await requestResult;
     } else {
       result = await new Promise<string>((resolve) => {
-        (Notification as any).requestPermission((perm: string) => resolve(perm));
+        (Notification as unknown as { requestPermission: (cb: (perm: string) => void) => void }).requestPermission(
+          (perm: string) => resolve(perm)
+        );
       });
     }
     const state = (result || 'denied') as NotificationPermissionState;
@@ -122,37 +314,34 @@ export async function sendDailyVerseNotification(
 
   const v = verse || getTodayVerse();
   const title = customTitle || `📖 ${v.book} ${v.chapter}:${v.verse}`;
-
-  // Format scripture text clearly from the app's Cebuano (Bugna) & KJV (English) translations
-  let bodyText = '';
-  if (v.ceb && v.en && v.ceb !== v.en) {
-    bodyText = `[Cebuano Bugna]\n${v.ceb}\n\n[KJV]\n${v.en}`;
-  } else {
-    bodyText = v.ceb || v.en || '';
-  }
-
-  const hashTarget = `bible?book=${encodeURIComponent(v.book)}&chapter=${v.chapter}&verse=${v.verse}`;
+  const bodyText = buildVerseNotificationBody(v);
+  const hashTarget = buildVerseHashTarget(v.book, v.chapter, v.verse);
 
   // 1. Native Mobile (Capacitor Android / iOS)
   if (Capacitor.isNativePlatform()) {
     try {
+      await ensureNotificationChannel();
       const perm = await LocalNotifications.checkPermissions();
       if (perm.display !== 'granted') {
         const req = await LocalNotifications.requestPermissions();
         if (req.display !== 'granted') return false;
       }
 
-      const notifId = Math.floor(Date.now() % 100000) + 1;
+      // Keep immediate/test notification IDs outside the 7700..7729 daily schedule block
+      const notifId = 10000 + Math.floor(Date.now() % 80000);
       await LocalNotifications.schedule({
         notifications: [
           {
             id: notifId,
-            title: title,
+            title,
             body: bodyText,
             largeBody: bodyText,
             summaryText: `${v.book} ${v.chapter}:${v.verse}`,
+            channelId: DAILY_VERSE_CHANNEL_ID,
             smallIcon: 'ic_stat_cog_bible',
             iconColor: '#C9A227',
+            autoCancel: true,
+            foreground: true,
             extra: {
               book: v.book,
               chapter: v.chapter,
@@ -225,7 +414,7 @@ export async function sendDailyVerseNotification(
         window.focus();
         n.close();
         if (typeof window !== 'undefined') {
-          window.location.hash = `bible?book=${encodeURIComponent(v.book)}&chapter=${v.chapter}&verse=${v.verse}`;
+          window.location.hash = hashTarget;
           window.dispatchEvent(
             new CustomEvent('cog-navigate-verse', {
               detail: { book: v.book, chapter: v.chapter, verse: v.verse }
@@ -243,83 +432,118 @@ export async function sendDailyVerseNotification(
   return false;
 }
 
-/**
- * Cancels any existing scheduled daily recurring notifications.
- */
-export async function cancelNativeDailyRecurringNotification(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
+async function cancelAllScheduledDailyIdsInternal(): Promise<void> {
+  const idsToCancel = new Set<number>([LEGACY_DAILY_NOTIFICATION_ID]);
+  for (let i = 0; i < DAILY_SCHEDULE_DAYS; i++) {
+    idsToCancel.add(DAILY_SCHEDULE_BASE_ID + i);
+  }
+
   try {
-    await LocalNotifications.cancel({ notifications: [{ id: 777 }] });
+    const pending = await LocalNotifications.getPending();
+    for (const item of pending.notifications || []) {
+      if (
+        item.id === LEGACY_DAILY_NOTIFICATION_ID ||
+        (item.id >= DAILY_SCHEDULE_BASE_ID && item.id < DAILY_SCHEDULE_BASE_ID + 60)
+      ) {
+        idsToCancel.add(item.id);
+      }
+    }
+  } catch {
+    // Proceed with known IDs
+  }
+
+  try {
+    await LocalNotifications.cancel({
+      notifications: Array.from(idsToCancel).map((id) => ({ id }))
+    });
   } catch (err) {
-    console.warn('Error cancelling native local notification:', err);
+    console.warn('Error cancelling native local notifications:', err);
   }
 }
 
 /**
- * Schedules recurring daily native scripture notification on device
- * using Android's native AlarmManager / JobScheduler so it fires precisely at the
- * user-selected time (e.g. 07:00 AM) and repeats daily without random triggers.
+ * Cancels all existing scheduled daily verse notifications cleanly.
+ */
+export async function cancelNativeDailyRecurringNotification(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  return enqueueNativeScheduleOp(async () => {
+    await cancelAllScheduledDailyIdsInternal();
+  });
+}
+
+/**
+ * Schedules a rolling 30-day batch of exact-timestamp native scripture notifications
+ * (each at the exact user-chosen local hour:minute:00.000, with allowWhileIdle: true
+ * and isExactNotification: true, delivering a fresh daily Bible verse each day).
  */
 export async function scheduleNativeDailyRecurringNotification(
   timeStr: string,
   verse?: DailyVerse
 ): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return false;
-  try {
-    const perm = await LocalNotifications.checkPermissions();
-    if (perm.display !== 'granted') return false;
 
-    const [rawHour, rawMinute] = (timeStr || '07:00').split(':').map(Number);
-    const targetHour = isNaN(rawHour) ? 7 : Math.min(Math.max(rawHour, 0), 23);
-    const targetMinute = isNaN(rawMinute) ? 0 : Math.min(Math.max(rawMinute, 0), 59);
-
-    const v = verse || getTodayVerse();
-    const title = `📖 Daily Verse: ${v.book} ${v.chapter}:${v.verse}`;
-    let bodyText = '';
-    if (v.ceb && v.en && v.ceb !== v.en) {
-      bodyText = `[Cebuano Bugna]\n${v.ceb}\n\n[KJV]\n${v.en}`;
-    } else {
-      bodyText = v.ceb || v.en || '';
-    }
-
-    // Always cancel previous alarm ID 777 first so there is no duplicate or conflicting schedule
+  return enqueueNativeScheduleOp(async () => {
     try {
-      await LocalNotifications.cancel({ notifications: [{ id: 777 }] });
-    } catch {}
+      await ensureNotificationChannel();
 
-    // Use schedule.on with exact hour and minute for precise daily recurrence
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: 777,
-          title,
+      const perm = await LocalNotifications.checkPermissions();
+      if (perm.display !== 'granted') return false;
+
+      const { hour, minute } = parseTimeString(timeStr);
+      const firstFire = getNextScheduledTriggerDate(timeStr);
+
+      // Clear any previous daily alarms (legacy ID 777 + previous 30-day batch)
+      await cancelAllScheduledDailyIdsInternal();
+
+      const notifications: LocalNotificationSchema[] = [];
+
+      for (let dayOffset = 0; dayOffset < DAILY_SCHEDULE_DAYS; dayOffset++) {
+        // Construct via local (year, month, day + offset, hour, minute, 0, 0)
+        // so clock time remains exact across month boundaries and DST changes
+        const fireDate = new Date(
+          firstFire.getFullYear(),
+          firstFire.getMonth(),
+          firstFire.getDate() + dayOffset,
+          hour,
+          minute,
+          0,
+          0
+        );
+
+        const v = dayOffset === 0 && verse ? verse : getVerseForDate(fireDate);
+        const bodyText = buildVerseNotificationBody(v);
+        const hashTarget = buildVerseHashTarget(v.book, v.chapter, v.verse);
+
+        notifications.push({
+          id: DAILY_SCHEDULE_BASE_ID + dayOffset,
+          title: `📖 Daily Verse: ${v.book} ${v.chapter}:${v.verse}`,
           body: bodyText,
           largeBody: bodyText,
           summaryText: `${v.book} ${v.chapter}:${v.verse}`,
+          channelId: DAILY_VERSE_CHANNEL_ID,
           smallIcon: 'ic_stat_cog_bible',
           iconColor: '#C9A227',
+          autoCancel: true,
+          foreground: true,
+          isExactNotification: true,
           schedule: {
-            on: {
-              hour: targetHour,
-              minute: targetMinute
-            },
-            repeats: true,
+            at: fireDate,
             allowWhileIdle: true
           },
           extra: {
             book: v.book,
             chapter: v.chapter,
             verse: v.verse,
-            url: `./#bible?book=${encodeURIComponent(v.book)}&chapter=${v.chapter}&verse=${v.verse}`
+            url: `./#${hashTarget}`
           }
-        }
-      ]
-    });
-    return true;
-  } catch (err) {
-    console.error('Error scheduling recurring daily notification:', err);
-    return false;
-  }
+        });
+      }
+
+      await LocalNotifications.schedule({ notifications });
+      return true;
+    } catch (err) {
+      console.error('Error scheduling exact daily notifications:', err);
+      return false;
+    }
+  });
 }
-
-

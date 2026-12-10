@@ -18,11 +18,13 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends BridgeActivity {
     static {
@@ -127,10 +129,120 @@ public class MainActivity extends BridgeActivity {
 
     private static String escapeJson(String input) {
         if (input == null) return "";
-        return input.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ");
+        StringBuilder sb = new StringBuilder(input.length() + 16);
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            switch (c) {
+                case '\\': sb.append("\\\\"); break;
+                case '"': sb.append("\\\""); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(' ');
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean isTrustedManifestUrl(String url) {
+        if (url == null) return false;
+        return url.startsWith("https://cog-tjr-bible-app.online/")
+            || url.startsWith("https://github.com/hdalmino0011/")
+            || url.startsWith("https://raw.githubusercontent.com/hdalmino0011/")
+            || url.startsWith("https://api.github.com/repos/hdalmino0011/");
     }
 
     private class AppUpdaterBridge {
+        @JavascriptInterface
+        public void fetchVersionManifest(final String requestId, final String manifestUrl) {
+            final String safeReqId = escapeJson(requestId != null ? requestId : "");
+            if (!isTrustedManifestUrl(manifestUrl)) {
+                dispatchUpdateEvent(
+                    "cog-manifest-result",
+                    "{\"requestId\":\"" + safeReqId + "\",\"ok\":false,\"status\":0,\"body\":\"\",\"error\":\"Invalid manifest source\"}"
+                );
+                return;
+            }
+
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                InputStream input = null;
+                try {
+                    String currentUrl = manifestUrl;
+                    int redirects = 0;
+                    while (redirects < 6) {
+                        URL url = new URL(currentUrl);
+                        conn = (HttpURLConnection) url.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(12000);
+                        conn.setReadTimeout(12000);
+                        conn.setUseCaches(false);
+                        conn.setRequestProperty("Cache-Control", "no-cache");
+                        conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+                        conn.setRequestProperty("User-Agent", "COGBibleAndroidUpdater/1.3.1");
+                        int code = conn.getResponseCode();
+                        if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                            || code == HttpURLConnection.HTTP_MOVED_PERM
+                            || code == HttpURLConnection.HTTP_SEE_OTHER
+                            || code == 307
+                            || code == 308) {
+                            String nextLocation = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (nextLocation == null || nextLocation.isEmpty()) {
+                                throw new Exception("Redirect missing location header");
+                            }
+                            currentUrl = new URL(url, nextLocation).toString();
+                            redirects++;
+                        } else {
+                            break;
+                        }
+                    }
+
+                    int statusCode = conn.getResponseCode();
+                    if (statusCode != HttpURLConnection.HTTP_OK) {
+                        dispatchUpdateEvent(
+                            "cog-manifest-result",
+                            "{\"requestId\":\"" + safeReqId + "\",\"ok\":false,\"status\":" + statusCode + ",\"body\":\"\",\"error\":\"HTTP " + statusCode + "\"}"
+                        );
+                        return;
+                    }
+
+                    input = conn.getInputStream();
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[4096];
+                    int bytesRead;
+                    int totalRead = 0;
+                    final int maxManifestBytes = 131072; // 128 KB cap
+                    while ((bytesRead = input.read(buffer)) != -1) {
+                        totalRead += bytesRead;
+                        if (totalRead > maxManifestBytes) {
+                            throw new Exception("Manifest response too large");
+                        }
+                        baos.write(buffer, 0, bytesRead);
+                    }
+
+                    String body = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                    dispatchUpdateEvent(
+                        "cog-manifest-result",
+                        "{\"requestId\":\"" + safeReqId + "\",\"ok\":true,\"status\":200,\"body\":\"" + escapeJson(body) + "\",\"error\":\"\"}"
+                    );
+                } catch (Exception e) {
+                    dispatchUpdateEvent(
+                        "cog-manifest-result",
+                        "{\"requestId\":\"" + safeReqId + "\",\"ok\":false,\"status\":0,\"body\":\"\",\"error\":\"" + escapeJson(e.getMessage() != null ? e.getMessage() : "Network error") + "\"}"
+                    );
+                } finally {
+                    try { if (input != null) input.close(); } catch (Exception ignored) {}
+                    if (conn != null) conn.disconnect();
+                }
+            }).start();
+        }
+
         @JavascriptInterface
         public void downloadAndInstallApk(final String apkUrl) {
             if (isDownloadingUpdate) return;
@@ -153,7 +265,7 @@ public class MainActivity extends BridgeActivity {
                         conn.setInstanceFollowRedirects(false);
                         conn.setConnectTimeout(20000);
                         conn.setReadTimeout(30000);
-                        conn.setRequestProperty("User-Agent", "COGBibleAndroidUpdater/1.3");
+                        conn.setRequestProperty("User-Agent", "COGBibleAndroidUpdater/1.3.1");
                         int code = conn.getResponseCode();
                         if (code == HttpURLConnection.HTTP_MOVED_TEMP
                             || code == HttpURLConnection.HTTP_MOVED_PERM
@@ -165,7 +277,7 @@ public class MainActivity extends BridgeActivity {
                             if (nextLocation == null || nextLocation.isEmpty()) {
                                 throw new Exception("Redirect missing location header");
                             }
-                            currentUrl = nextLocation;
+                            currentUrl = new URL(url, nextLocation).toString();
                             redirects++;
                         } else {
                             break;

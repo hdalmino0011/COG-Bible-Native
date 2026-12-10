@@ -15,6 +15,8 @@ import {
   APP_BUILD_ID,
   APP_BUILD_NUMBER,
   APP_VERSION,
+  GITHUB_RAW_VERSION_URL,
+  GITHUB_RELEASE_VERSION_URL,
   OFFICIAL_SITE_ORIGIN
 } from '../data/appVersion';
 import { BookChapters } from '../types';
@@ -67,52 +69,133 @@ export function formatBytesToMB(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function parseVersionManifestText(rawText: string): RemoteVersionInfo {
+  const trimmed = rawText.trim();
+  if (!trimmed.startsWith('{')) {
+    throw new Error('Invalid version manifest response');
+  }
+  const data = JSON.parse(trimmed) as Partial<RemoteVersionInfo>;
+  if (!data.version) {
+    throw new Error('Version field missing');
+  }
+  return {
+    version: String(data.version),
+    buildNumber: Number(data.buildNumber) || 0,
+    buildId: String(data.buildId || ''),
+    releasedAt: data.releasedAt,
+    apkUrl: data.apkUrl || ANDROID_APK_DOWNLOAD_URL,
+    notes: data.notes
+  };
+}
+
+async function fetchManifestViaNativeBridge(url: string): Promise<RemoteVersionInfo> {
+  if (typeof window === 'undefined' || !window.COGAppUpdater?.fetchVersionManifest) {
+    throw new Error('Native bridge unavailable');
+  }
+
+  const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  return new Promise<RemoteVersionInfo>((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      window.removeEventListener('cog-manifest-result', handleResult);
+      reject(new Error('Request timed out'));
+    }, 12000);
+
+    const handleResult = (evt: Event) => {
+      const detail = (evt as CustomEvent<{
+        requestId?: string;
+        ok?: boolean;
+        status?: number;
+        body?: string;
+        error?: string;
+      }>).detail;
+      if (!detail || detail.requestId !== requestId) return;
+
+      clearTimeout(timeoutId);
+      window.removeEventListener('cog-manifest-result', handleResult);
+
+      if (!detail.ok || !detail.body) {
+        reject(new Error(detail.error || `HTTP ${detail.status || 0}`));
+        return;
+      }
+
+      try {
+        resolve(parseVersionManifestText(detail.body));
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Invalid manifest JSON'));
+      }
+    };
+
+    window.addEventListener('cog-manifest-result', handleResult);
+    window.COGAppUpdater!.fetchVersionManifest!(requestId, url);
+  });
+}
+
+async function fetchManifestViaBrowserFetch(url: string): Promise<RemoteVersionInfo> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(url, {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const ct = res.headers.get('content-type') || '';
+    const text = await res.text();
+    if (!text.trim().startsWith('{') || ct.includes('text/html')) {
+      throw new Error('Invalid version manifest response');
+    }
+    return parseVersionManifestText(text);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function fetchRemoteVersionManifest(): Promise<RemoteVersionInfo> {
   const bust = `t=${Date.now()}`;
   const isNative = Capacitor.isNativePlatform();
+  const hasNativeManifestBridge =
+    isNative &&
+    typeof window !== 'undefined' &&
+    typeof window.COGAppUpdater?.fetchVersionManifest === 'function';
 
-  const candidateUrls = isNative
-    ? [`${OFFICIAL_SITE_ORIGIN}/version.json?${bust}`]
+  // Ordered resilient manifest sources:
+  // On Native Android, also include the GitHub Release manifest (locked 1:1 to the published APK)
+  // and GitHub raw public/version.json so a missing/stale web deploy never causes HTTP 404.
+  const candidates: Array<{ url: string; nativeOnly?: boolean }> = isNative
+    ? [
+        { url: `${GITHUB_RELEASE_VERSION_URL}?${bust}`, nativeOnly: true },
+        { url: `${OFFICIAL_SITE_ORIGIN}/version.json?${bust}` },
+        { url: `${GITHUB_RAW_VERSION_URL}?${bust}` },
+        { url: `${OFFICIAL_SITE_ORIGIN}/public/version.json?${bust}` }
+      ]
     : [
-        `./version.json?${bust}`,
-        `${OFFICIAL_SITE_ORIGIN}/version.json?${bust}`
+        { url: `./version.json?${bust}` },
+        { url: `${OFFICIAL_SITE_ORIGIN}/version.json?${bust}` },
+        { url: `${GITHUB_RAW_VERSION_URL}?${bust}` },
+        { url: `${OFFICIAL_SITE_ORIGIN}/public/version.json?${bust}` }
       ];
 
   let lastError: Error | null = null;
 
-  for (const url of candidateUrls) {
+  for (const candidate of candidates) {
+    if (candidate.nativeOnly && !hasNativeManifestBridge) {
+      continue;
+    }
+
+    if (hasNativeManifestBridge) {
+      try {
+        return await fetchManifestViaNativeBridge(candidate.url);
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error('Network error');
+        if (candidate.nativeOnly) continue;
+      }
+    }
+
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
-      const res = await fetch(url, {
-        cache: 'no-store',
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const ct = res.headers.get('content-type') || '';
-      const text = await res.text();
-      if (!text.trim().startsWith('{') || ct.includes('text/html')) {
-        throw new Error('Invalid version manifest response');
-      }
-
-      const data = JSON.parse(text) as Partial<RemoteVersionInfo>;
-      if (!data.version) {
-        throw new Error('Version field missing');
-      }
-
-      return {
-        version: String(data.version),
-        buildNumber: Number(data.buildNumber) || 0,
-        buildId: String(data.buildId || ''),
-        releasedAt: data.releasedAt,
-        apkUrl: data.apkUrl || ANDROID_APK_DOWNLOAD_URL,
-        notes: data.notes
-      };
+      return await fetchManifestViaBrowserFetch(candidate.url);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Network error');
     }
