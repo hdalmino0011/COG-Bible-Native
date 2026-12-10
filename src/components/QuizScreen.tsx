@@ -18,7 +18,7 @@ import {
   Sliders,
   Send
 } from 'lucide-react';
-import { QUIZ_QUESTIONS, isQuizAnswerCorrect } from '../data/quizQuestions';
+import { QUIZ_QUESTIONS, isQuizAnswerCorrect, prepareQuizSession } from '../data/quizQuestions';
 import { QuizDifficulty, QuizQuestion, QuizQuestionType, QuizStats } from '../types';
 
 interface QuizScreenProps {
@@ -51,7 +51,10 @@ export const QuizScreen: React.FC<QuizScreenProps> = ({
   // Calculate matching questions count for current lobby settings
   const getFilteredPool = () => {
     return QUIZ_QUESTIONS.filter((q) => {
-      const matchCat = selectedCategory === 'all' || q.category === selectedCategory;
+      const matchCat =
+        selectedCategory === 'all' ||
+        q.category === selectedCategory ||
+        q.category === 'all';
       const matchType = selectedType === 'all' || q.type === selectedType;
       const matchDiff = selectedDifficulty === 'all' || q.difficulty === selectedDifficulty;
       return matchCat && matchType && matchDiff;
@@ -60,21 +63,16 @@ export const QuizScreen: React.FC<QuizScreenProps> = ({
 
   const matchingPoolCount = getFilteredPool().length;
 
-  // Filter, shuffle, and slice questions for session
+  // Filter, shuffle questions & answer choices, and slice exact count for session
   const handleStartQuiz = () => {
     let pool = getFilteredPool();
 
-    // Graceful fallback if too narrow
+    // Graceful fallback if ever empty
     if (pool.length === 0) {
       pool = QUIZ_QUESTIONS;
     }
 
-    // Shuffle pool
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
-
-    // Limit count based on user selection
-    const count = selectedCount === 'all' ? shuffled.length : Math.min(Number(selectedCount), shuffled.length);
-    const chosen = shuffled.slice(0, count);
+    const chosen = prepareQuizSession(pool, selectedCount);
 
     setCurrentQuestions(chosen);
     setCurrentIndex(0);
