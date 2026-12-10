@@ -109,7 +109,7 @@ export const Header: React.FC<HeaderProps> = ({
       id="main-app-header"
       className="sticky top-0 z-30 flex flex-col bg-[#0A1832]/80 backdrop-blur-2xl border-b border-white/10 text-white shadow-lg select-none w-full"
       style={{
-        paddingTop: 'calc(max(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)), var(--sat-fallback, 0px)) + 0.625rem)',
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.625rem)',
         paddingBottom: '0.625rem'
       }}
     >

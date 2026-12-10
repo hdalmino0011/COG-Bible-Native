@@ -944,6 +944,7 @@ export default function App() {
             preferences={preferences}
             onUpdatePreferences={handleUpdatePreferences}
             bibleData={bibleData}
+            loadSingleBook={loadSingleBook}
             onShowToast={showToast}
             onOpenInstallPage={!pwa.isInstalledApp ? () => setShowInstallLanding(true) : undefined}
           />

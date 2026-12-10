@@ -175,11 +175,12 @@ self.addEventListener('fetch', (event) => {
 
   const requestUrl = event.request.url;
 
-  // Never intercept Supabase real-time requests or GitHub APK downloads
+  // Never intercept Supabase real-time requests, version.json update checks, or GitHub APK downloads
   if (
     requestUrl.includes('supabase.co') ||
     requestUrl.includes('/rest/v1/') ||
     requestUrl.includes('/storage/v1/') ||
+    requestUrl.includes('version.json') ||
     requestUrl.includes('github.com/') ||
     requestUrl.includes('githubusercontent.com/') ||
     requestUrl.endsWith('.apk')

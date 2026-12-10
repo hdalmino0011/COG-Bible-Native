@@ -230,15 +230,18 @@ export const InstallLandingPage: React.FC<InstallLandingPageProps> = ({
         {/* Clean 3-Zone Top Bar */}
         <header className="flex items-center justify-between gap-4 pb-8 sm:pb-12">
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="./app-icon-192.png"
-              alt="COG Bible App Icon"
-              className="w-9 h-9 rounded-[10px] shadow-md border border-white/20 shrink-0 object-cover"
-              referrerPolicy="no-referrer"
-              onError={(e) => {
-                e.currentTarget.src = EMBEDDED_LOGO_DATA_URI;
-              }}
-            />
+            <div className="w-9 h-9 rounded-[10px] overflow-hidden shadow-md border border-white/20 shrink-0 bg-[#101F3C]">
+              <img
+                src="./app-icon-maskable.png"
+                alt="COG Bible App Icon"
+                className="w-full h-full object-cover scale-[1.26]"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.classList.remove('scale-[1.26]');
+                  e.currentTarget.src = EMBEDDED_LOGO_DATA_URI;
+                }}
+              />
+            </div>
             <span className="text-[15px] font-semibold tracking-[-0.015em] text-white whitespace-nowrap truncate">
               COG (T.J.R) Bible
             </span>
@@ -264,13 +267,14 @@ export const InstallLandingPage: React.FC<InstallLandingPageProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 rounded-[24px] bg-[#C9A227]/25 blur-2xl scale-90"
               />
-              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-[22px] sm:rounded-[26px] overflow-hidden border border-white/25 shadow-[0_20px_45px_-12px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] bg-[#0E2143]">
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-[22px] sm:rounded-[26px] overflow-hidden border border-white/25 shadow-[0_20px_45px_-12px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] bg-[#101F3C]">
                 <img
                   src="./app-icon-maskable.png"
                   alt="The Church of God (T.J.R) Bible Icon"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover scale-[1.26]"
                   referrerPolicy="no-referrer"
                   onError={(e) => {
+                    e.currentTarget.classList.remove('scale-[1.26]');
                     e.currentTarget.src = EMBEDDED_LOGO_DATA_URI;
                   }}
                 />
@@ -529,13 +533,14 @@ export const InstallLandingPage: React.FC<InstallLandingPageProps> = ({
 
                         {/* Step 3 */}
                         <li className="py-4 flex items-start gap-4">
-                          <div className="w-10 h-10 rounded-[12px] overflow-hidden border border-[#E4C765]/45 shadow-sm shrink-0 mt-0.5 bg-[#0E2143]">
+                          <div className="w-10 h-10 rounded-[12px] overflow-hidden border border-[#E4C765]/45 shadow-sm shrink-0 mt-0.5 bg-[#101F3C]">
                             <img
-                              src="./app-icon-192.png"
+                              src="./app-icon-maskable.png"
                               alt="COG Bible Home Screen Icon"
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-cover scale-[1.26]"
                               referrerPolicy="no-referrer"
                               onError={(e) => {
+                                e.currentTarget.classList.remove('scale-[1.26]');
                                 e.currentTarget.src = EMBEDDED_LOGO_DATA_URI;
                               }}
                             />

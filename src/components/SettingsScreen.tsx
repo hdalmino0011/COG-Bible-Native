@@ -14,9 +14,22 @@ import {
   ChevronRight,
   ArrowLeft,
   Check,
-  BookOpen
+  BookOpen,
+  RefreshCw,
+  Download,
+  RotateCcw,
+  CheckCircle2,
+  AlertCircle
 } from 'lucide-react';
-import { AppTheme, BibleData, FontFamily, FontSize, UserPreferences } from '../types';
+import { AppTheme, BibleData, BookChapters, FontFamily, FontSize, UserPreferences } from '../types';
+import { APP_BUILD_NUMBER, APP_VERSION } from '../data/appVersion';
+import {
+  applyUpdateAndRestart,
+  checkForAppUpdate,
+  downloadAppUpdate,
+  UpdateCheckResult,
+  UpdateDownloadProgress
+} from '../utils/appUpdater';
 import {
   getNotificationPermissionStatus,
   getAsyncNotificationPermissionStatus,
@@ -30,12 +43,22 @@ import {
 import { getRandomDailyVerse } from '../data/dailyVerses';
 import { EMBEDDED_LOGO_DATA_URI } from '../data/logoAsset';
 
-type SettingsSection = 'menu' | 'display' | 'notifications' | 'privacy' | 'about';
+type SettingsSection = 'menu' | 'display' | 'notifications' | 'updates' | 'privacy' | 'about';
+
+type UpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'ready'
+  | 'error';
 
 interface SettingsScreenProps {
   preferences: UserPreferences;
   onUpdatePreferences: (updated: Partial<UserPreferences>) => void;
   bibleData?: BibleData;
+  loadSingleBook?: (bookName: string) => Promise<BookChapters | null>;
   onShowToast?: (msg: string) => void;
   onOpenInstallPage?: () => void;
 }
@@ -44,6 +67,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   preferences,
   onUpdatePreferences,
   bibleData,
+  loadSingleBook,
   onShowToast,
   onOpenInstallPage
 }) => {
@@ -51,9 +75,73 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [isTestingNotification, setIsTestingNotification] = useState(false);
   const [permStatus, setPermStatus] = useState(getNotificationPermissionStatus());
 
+  // Software Update state
+  const [updatePhase, setUpdatePhase] = useState<UpdatePhase>('idle');
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<UpdateDownloadProgress>({
+    percent: 0,
+    statusText: ''
+  });
+  const [updateApplyMode, setUpdateApplyMode] = useState<'native-apk' | 'pwa-reload'>('pwa-reload');
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [restartHint, setRestartHint] = useState<string | null>(null);
+
   useEffect(() => {
     getAsyncNotificationPermissionStatus().then((status) => setPermStatus(status));
   }, []);
+
+  const handleCheckForUpdates = async () => {
+    setUpdatePhase('checking');
+    setUpdateError(null);
+    setRestartHint(null);
+    const result = await checkForAppUpdate();
+    setUpdateCheck(result);
+    if (result.error) {
+      setUpdateError(result.error);
+      setUpdatePhase('error');
+    } else if (result.hasUpdate) {
+      setUpdatePhase('available');
+    } else {
+      setUpdatePhase('up-to-date');
+    }
+  };
+
+  const handleStartUpdateDownload = async () => {
+    setUpdatePhase('downloading');
+    setUpdateError(null);
+    setRestartHint(null);
+    setDownloadProgress({ percent: 0, statusText: 'Preparing download...' });
+    try {
+      const bookLoader = loadSingleBook || (async () => null);
+      const outcome = await downloadAppUpdate(
+        updateCheck?.remote || null,
+        bookLoader,
+        (prog) => setDownloadProgress(prog)
+      );
+      setUpdateApplyMode(outcome.mode);
+      setUpdatePhase('ready');
+    } catch (err) {
+      setUpdateError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to download the update. Please try again.'
+      );
+      setUpdatePhase('error');
+    }
+  };
+
+  const handleRestartToApply = () => {
+    applyUpdateAndRestart(updateApplyMode, (permMsg) => {
+      setRestartHint(permMsg);
+    });
+  };
+
+  const handleOpenUpdatesSection = () => {
+    setActiveSection('updates');
+    if (updatePhase === 'idle') {
+      handleCheckForUpdates();
+    }
+  };
 
   const themes: Array<{ id: AppTheme; label: string; icon: React.ReactNode }> = [
     {
@@ -155,6 +243,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <span className="text-xs font-bold uppercase tracking-wider text-[#C9A227]">
             {activeSection === 'display' && 'Display Settings'}
             {activeSection === 'notifications' && 'Notification Settings'}
+            {activeSection === 'updates' && 'Software Update'}
             {activeSection === 'privacy' && 'Privacy & Policy'}
             {activeSection === 'about' && 'About COG Bible'}
           </span>
@@ -233,7 +322,33 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </div>
               </button>
 
-              {/* Option 3: Privacy & Policy */}
+              {/* Option 3: Software Update */}
+              <button
+                onClick={handleOpenUpdatesSection}
+                className="w-full p-4 bg-[var(--paper)] hover:bg-[#C9A227]/5 border border-[var(--line)] rounded-2xl shadow-xs flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 group-hover:bg-blue-500/20 transition-colors">
+                    <RefreshCw className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-serif font-bold text-sm sm:text-base text-[var(--ink)]">
+                      Software Update
+                    </h3>
+                    <p className="text-xs text-[var(--slate-soft)] mt-0.5">
+                      Check for the latest version and install updates
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono text-[var(--slate-soft)] tabular-nums">
+                    v{APP_VERSION}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--slate-soft)] group-hover:text-[#C9A227] group-hover:translate-x-0.5 transition-all" />
+                </div>
+              </button>
+
+              {/* Option 4: Privacy & Policy */}
               <button
                 onClick={() => setActiveSection('privacy')}
                 className="w-full p-4 bg-[var(--paper)] hover:bg-[#C9A227]/5 border border-[var(--line)] rounded-2xl shadow-xs flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group"
@@ -259,7 +374,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </div>
               </button>
 
-              {/* Option 4: About COG Bible */}
+              {/* Option 5: About COG Bible */}
               <button
                 onClick={() => setActiveSection('about')}
                 className="w-full p-4 bg-[var(--paper)] hover:bg-[#C9A227]/5 border border-[var(--line)] rounded-2xl shadow-xs flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group"
@@ -283,7 +398,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[#1B3A6B]/10 dark:bg-white/10 text-[var(--slate-soft)]">
-                    v1.2
+                    v{APP_VERSION}
                   </span>
                   <ChevronRight className="w-4 h-4 text-[var(--slate-soft)] group-hover:text-[#C9A227] group-hover:translate-x-0.5 transition-all" />
                 </div>
@@ -654,7 +769,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </div>
                 <div className="flex justify-between py-1 border-b border-[var(--line)]/50">
                   <span className="text-[var(--slate-soft)]">Version:</span>
-                  <span className="font-semibold text-[var(--ink)]">1.2 (Build 3)</span>
+                  <span className="font-semibold text-[var(--ink)] tabular-nums">
+                    {APP_VERSION} (Build {APP_BUILD_NUMBER})
+                  </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[var(--line)]/50">
                   <span className="text-[var(--slate-soft)]">Included Translations:</span>
@@ -702,6 +819,187 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   The scripture translations contained in this application (Cebuano Bugna 1917, King James Version, and Tagalog Ang Dating Biblia 1905) are in the public domain. This application is published by The Church of God (Truth, Justice, and Righteousness) with the help of God, and is distributed freely for Christian worship, discipleship, and spiritual study without commercial interest. All glory, honor, and praise belong to God.
                 </p>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= 6. SOFTWARE UPDATE ================= */}
+        {activeSection === 'updates' && (
+          <div className="space-y-4">
+            <div className="bg-[var(--paper)] border border-[var(--line)] rounded-2xl p-5 shadow-xs space-y-5">
+              {/* Installed Version Row */}
+              <div className="flex items-center justify-between pb-4 border-b border-[var(--line)]">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-[#142748] p-1 flex items-center justify-center shrink-0 border border-[#C9A227]/40">
+                    <img
+                      src={EMBEDDED_LOGO_DATA_URI || './logo.png'}
+                      alt="COG Bible"
+                      className="w-full h-full object-contain rounded-full"
+                    />
+                  </div>
+                  <div>
+                    <h3 className="font-serif font-bold text-sm sm:text-base text-[var(--ink)]">
+                      COG (T.J.R) Bible
+                    </h3>
+                    <p className="text-xs text-[var(--slate-soft)] tabular-nums">
+                      Installed: v{APP_VERSION} (Build {APP_BUILD_NUMBER})
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Checking State */}
+              {updatePhase === 'checking' && (
+                <div className="py-6 flex flex-col items-center justify-center text-center gap-3">
+                  <RefreshCw className="w-7 h-7 text-[#C9A227] animate-spin" />
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--ink)]">
+                      Checking for updates...
+                    </p>
+                    <p className="text-xs text-[var(--slate-soft)] mt-0.5">
+                      Verifying the latest release from cog-tjr-bible-app.online
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Up-to-date State */}
+              {updatePhase === 'up-to-date' && (
+                <div className="space-y-4">
+                  <div className="flex items-start gap-3 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--ink)]">
+                        You have the latest version
+                      </p>
+                      <p className="text-xs text-[var(--slate-soft)] mt-0.5 tabular-nums">
+                        COG (T.J.R) Bible v{APP_VERSION} (Build {APP_BUILD_NUMBER}) is up to date.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCheckForUpdates}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ivory)] hover:bg-[#C9A227]/10 border border-[var(--line)] text-xs sm:text-sm font-semibold text-[var(--ink)] transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4 text-[#C9A227]" />
+                    <span>Check Again</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Update Available State */}
+              {updatePhase === 'available' && updateCheck && (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl bg-[#1B3A6B]/8 dark:bg-blue-500/10 border border-[#1B3A6B]/20 dark:border-blue-400/25 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[var(--ink)]">
+                        New Version Available
+                      </span>
+                      <span className="text-xs font-mono font-semibold text-[#C9A227] tabular-nums">
+                        v{updateCheck.latestVersion}
+                      </span>
+                    </div>
+                    {updateCheck.remote?.notes && (
+                      <p className="text-xs text-[var(--slate)] leading-relaxed">
+                        {updateCheck.remote.notes}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-[var(--slate-soft)]">
+                      Your bookmarks, highlights, and notes will stay safely on your device.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStartUpdateDownload}
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#1B3A6B] dark:bg-[#C9A227] hover:opacity-95 text-white dark:text-[#0E1B33] text-sm font-bold shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download Update (v{updateCheck.latestVersion})</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Downloading State with Live Progress Bar */}
+              {updatePhase === 'downloading' && (
+                <div className="space-y-3 py-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[var(--ink)]">
+                      {downloadProgress.statusText || 'Downloading update...'}
+                    </span>
+                    <span className="font-mono font-bold text-[#C9A227] tabular-nums">
+                      {downloadProgress.percent}%
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-[var(--line)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#1B3A6B] to-[#C9A227] dark:from-[#0A84FF] dark:to-[#E4C765] transition-all duration-200"
+                      style={{ width: `${downloadProgress.percent}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-[var(--slate-soft)]">
+                    Please keep the app open until the download finishes.
+                  </p>
+                </div>
+              )}
+
+              {/* Ready to Restart Prompt */}
+              {updatePhase === 'ready' && (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <p className="text-sm font-bold text-[var(--ink)]">
+                        Update Ready — Restart Required
+                      </p>
+                    </div>
+                    <p className="text-xs text-[var(--slate)] leading-relaxed">
+                      The latest version has finished downloading. Restart the app now to apply the update.
+                    </p>
+                    {restartHint && (
+                      <p className="text-xs text-amber-700 dark:text-amber-300 pt-1 font-medium">
+                        {restartHint}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleRestartToApply}
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>
+                      {updateApplyMode === 'native-apk'
+                        ? 'Install Update & Restart App'
+                        : 'Restart App Now'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {/* Error / Offline State */}
+              {updatePhase === 'error' && (
+                <div className="space-y-4">
+                  <div className="flex items-start gap-3 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25">
+                    <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                    <p className="text-xs text-[var(--slate)] leading-relaxed">
+                      {updateError || 'Unable to check for updates right now.'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCheckForUpdates}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1B3A6B] dark:bg-[#C9A227] text-white dark:text-[#0E1B33] text-xs sm:text-sm font-semibold transition-all cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>Try Again</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

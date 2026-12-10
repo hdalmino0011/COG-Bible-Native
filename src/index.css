@@ -51,8 +51,8 @@
   }
 
   body.is-capacitor {
-    --sat-fallback: 34px;
-    --sab-fallback: 14px;
+    --sat-fallback: 0px;
+    --sab-fallback: 0px;
   }
 }
 

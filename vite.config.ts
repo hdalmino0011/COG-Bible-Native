@@ -5,6 +5,31 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 const projectRoot = process.cwd();
+const BUILD_ID = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
+
+function readAppVersionMeta() {
+  const fallback = {
+    version: '1.3.0',
+    buildNumber: 4,
+    notes: 'Latest COG (T.J.R) Bible update.'
+  };
+  try {
+    const versionFile = fs.readFileSync(
+      path.resolve(projectRoot, 'src/data/appVersion.ts'),
+      'utf8'
+    );
+    const vMatch = versionFile.match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
+    const bMatch = versionFile.match(/APP_BUILD_NUMBER\s*=\s*(\d+)/);
+    const nMatch = versionFile.match(/APP_RELEASE_NOTES\s*=\s*\n?\s*['"]([^'"]+)['"]/);
+    return {
+      version: vMatch?.[1] || fallback.version,
+      buildNumber: bMatch ? parseInt(bMatch[1], 10) : fallback.buildNumber,
+      notes: nMatch?.[1] || fallback.notes
+    };
+  } catch {
+    return fallback;
+  }
+}
 
 function generateOfflineServiceWorker() {
   return {
@@ -12,6 +37,22 @@ function generateOfflineServiceWorker() {
     closeBundle() {
       const distDir = path.resolve(projectRoot, 'dist');
       if (!fs.existsSync(distDir)) return;
+
+      // Emit fresh dist/version.json with exact version, buildNumber, and buildId
+      const meta = readAppVersionMeta();
+      const versionManifest = {
+        version: meta.version,
+        buildNumber: meta.buildNumber,
+        buildId: BUILD_ID,
+        releasedAt: new Date().toISOString(),
+        apkUrl:
+          'https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/cog-tjr-bible-offline.apk',
+        notes: meta.notes
+      };
+      fs.writeFileSync(
+        path.join(distDir, 'version.json'),
+        JSON.stringify(versionManifest, null, 2) + '\n'
+      );
 
       // Only precache core application shell bundles (CSS, main index JS, pdf worker) —
       // NEVER precache 45MB+ of decorative JPGs or duplicate book chunks during SW install,
@@ -59,6 +100,9 @@ function generateOfflineServiceWorker() {
 export default defineConfig(() => {
   return {
     base: './',
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(BUILD_ID),
+    },
     plugins: [react(), tailwindcss(), generateOfflineServiceWorker()],
     resolve: {alias: {'@': path.resolve(projectRoot, '.') }},
     server: {

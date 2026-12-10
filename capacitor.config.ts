@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
       iconColor: '#C9A227'
     },
     SystemBars: {
-      insetsHandling: 'css',
+      insetsHandling: 'disable',
       style: 'DARK',
       hidden: false
     }

@@ -63,7 +63,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       aria-label="Main Navigation"
       className="fixed bottom-0 left-0 right-0 z-30 bg-[#0E1B33]/85 backdrop-blur-2xl border-t border-white/10 px-2 pt-1.5 sm:pt-2 flex items-center justify-around shadow-2xl select-none"
       style={{
-        paddingBottom: 'calc(max(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)), var(--sab-fallback, 0px)) + 0.375rem)'
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.375rem)'
       }}
     >
       {navItems.map((item) => {
