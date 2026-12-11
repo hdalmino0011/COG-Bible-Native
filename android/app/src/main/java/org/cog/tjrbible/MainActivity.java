@@ -1,10 +1,14 @@
 package org.cog.tjrbible;
 
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.View;
 import android.webkit.DownloadListener;
@@ -20,8 +24,10 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -157,6 +163,66 @@ public class MainActivity extends BridgeActivity {
             || url.startsWith("https://api.github.com/repos/hdalmino0011/");
     }
 
+    /**
+     * Copies the downloaded APK to the device's public Downloads folder so that
+     * even if the user uninstalls the old app first, the new APK remains ready to install.
+     */
+    private boolean saveApkCopyToPublicDownloads(File sourceApk, String displayName) {
+        if (sourceApk == null || !sourceApk.exists()) return false;
+        InputStream in = null;
+        OutputStream out = null;
+        try {
+            in = new FileInputStream(sourceApk);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver resolver = getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, displayName);
+                values.put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                Uri itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (itemUri == null) return false;
+
+                out = resolver.openOutputStream(itemUri);
+                if (out == null) return false;
+
+                byte[] buf = new byte[16384];
+                int len;
+                while ((len = in.read(buf)) != -1) {
+                    out.write(buf, 0, len);
+                }
+                out.flush();
+                out.close();
+                out = null;
+
+                ContentValues doneValues = new ContentValues();
+                doneValues.put(MediaStore.Downloads.IS_PENDING, 0);
+                resolver.update(itemUri, doneValues, null, null);
+                return true;
+            } else {
+                File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
+                    File dest = new File(downloadsDir, displayName);
+                    out = new FileOutputStream(dest);
+                    byte[] buf = new byte[16384];
+                    int len;
+                    while ((len = in.read(buf)) != -1) {
+                        out.write(buf, 0, len);
+                    }
+                    out.flush();
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
     private class AppUpdaterBridge {
         @JavascriptInterface
         public void fetchVersionManifest(final String requestId, final String manifestUrl) {
@@ -184,7 +250,7 @@ public class MainActivity extends BridgeActivity {
                         conn.setUseCaches(false);
                         conn.setRequestProperty("Cache-Control", "no-cache");
                         conn.setRequestProperty("Accept", "application/json, text/plain, */*");
-                        conn.setRequestProperty("User-Agent", "COGBibleAndroidUpdater/1.3.1");
+                        conn.setRequestProperty("User-Agent", "COGBibleAndroidUpdater/1.3.2");
                         int code = conn.getResponseCode();
                         if (code == HttpURLConnection.HTTP_MOVED_TEMP
                             || code == HttpURLConnection.HTTP_MOVED_PERM
@@ -265,7 +331,7 @@ public class MainActivity extends BridgeActivity {
                         conn.setInstanceFollowRedirects(false);
                         conn.setConnectTimeout(20000);
                         conn.setReadTimeout(30000);
-                        conn.setRequestProperty("User-Agent", "COGBibleAndroidUpdater/1.3.1");
+                        conn.setRequestProperty("User-Agent", "COGBibleAndroidUpdater/1.3.2");
                         int code = conn.getResponseCode();
                         if (code == HttpURLConnection.HTTP_MOVED_TEMP
                             || code == HttpURLConnection.HTTP_MOVED_PERM
@@ -310,7 +376,7 @@ public class MainActivity extends BridgeActivity {
                         long now = System.currentTimeMillis();
                         if (now - lastEmit >= 120) {
                             lastEmit = now;
-                            int pct = totalBytes > 0 ? (int) Math.min(99, (downloaded * 100L) / totalBytes) : 0;
+                            int pct = totalBytes > 0 ? (int) Math.min(98, (downloaded * 100L) / totalBytes) : 0;
                             dispatchUpdateEvent(
                                 "cog-update-progress",
                                 "{\"percent\":" + pct + ",\"downloadedBytes\":" + downloaded + ",\"totalBytes\":" + totalBytes + "}"
@@ -319,13 +385,22 @@ public class MainActivity extends BridgeActivity {
                     }
 
                     output.flush();
+                    output.close();
+                    output = null;
                     downloadedApkFile = outFile;
+
+                    // Also export a copy to public Downloads so uninstalling the old app keeps the new APK safe
+                    final String publicFileName = "COG-TJR-Bible-Latest.apk";
+                    boolean savedToDownloads = saveApkCopyToPublicDownloads(outFile, publicFileName);
 
                     dispatchUpdateEvent(
                         "cog-update-progress",
                         "{\"percent\":100,\"downloadedBytes\":" + downloaded + ",\"totalBytes\":" + (totalBytes > 0 ? totalBytes : downloaded) + "}"
                     );
-                    dispatchUpdateEvent("cog-update-ready", "{\"ready\":true}");
+                    dispatchUpdateEvent(
+                        "cog-update-ready",
+                        "{\"ready\":true,\"savedToDownloads\":" + savedToDownloads + ",\"fileName\":\"" + publicFileName + "\"}"
+                    );
                 } catch (Exception e) {
                     dispatchUpdateEvent(
                         "cog-update-error",
@@ -375,6 +450,28 @@ public class MainActivity extends BridgeActivity {
                         "cog-update-error",
                         "{\"message\":\"" + escapeJson(e.getMessage() != null ? e.getMessage() : "Could not launch installer.") + "\"}"
                     );
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean openUninstallDialog() {
+            runOnUiThread(() -> {
+                try {
+                    Intent deleteIntent = new Intent(Intent.ACTION_DELETE);
+                    deleteIntent.setData(Uri.parse("package:" + getPackageName()));
+                    deleteIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(deleteIntent);
+                } catch (Exception e) {
+                    try {
+                        Intent detailsIntent = new Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName())
+                        );
+                        detailsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(detailsIntent);
+                    } catch (Exception ignored) {}
                 }
             });
             return true;

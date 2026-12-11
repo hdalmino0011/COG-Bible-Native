@@ -29,10 +29,12 @@
   }
 
   html, body {
-    background-color: #000000;
+    background-color: var(--ivory);
+    overflow: hidden;
   }
 
   html, body, #root {
+    width: 100%;
     height: 100%;
     margin: 0;
     padding: 0;
@@ -43,16 +45,61 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-overflow-scrolling: touch;
-    overscroll-behavior-y: contain;
+    overscroll-behavior-y: none;
   }
 
   #root {
-    background-color: #000000;
+    background-color: var(--ivory);
+    overflow: hidden;
+  }
+
+  /* Universal adaptive app shell: fills exact usable viewport on every screen size */
+  .app-shell {
+    height: 100%;
+    height: 100dvh;
+    max-height: 100%;
+  }
+
+  /* Native Android (Capacitor): DecorView already applies exact OS bar & IME insets */
+  html.is-capacitor,
+  html.is-capacitor body,
+  html.is-capacitor #root,
+  html.is-capacitor .app-shell {
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
   }
 
   body.is-capacitor {
     --sat-fallback: 0px;
     --sab-fallback: 0px;
+  }
+
+  /* iOS Standalone PWA (Home Screen with black-translucent + viewport-fit=cover):
+     Use full large viewport height (100lvh) on html so the app shell fills edge-to-edge
+     down to the physical bottom of every iPhone screen with zero dead space. */
+  html.is-ios-standalone {
+    height: 100vh;
+    height: 100lvh;
+    overflow: hidden;
+  }
+
+  html.is-ios-standalone body,
+  html.is-ios-standalone #root,
+  html.is-ios-standalone .app-shell {
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+  }
+
+  /* When the landing page is open in Safari/Chrome browser, allow natural vertical scrolling */
+  html.is-landing-scroll,
+  html.is-landing-scroll body,
+  html.is-landing-scroll #root {
+    height: auto;
+    min-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 }
 

@@ -6,6 +6,7 @@ interface COGAppUpdaterNativeBridge {
   fetchVersionManifest?: (requestId: string, manifestUrl: string) => void;
   downloadAndInstallApk: (apkUrl: string) => void;
   installDownloadedApk: () => boolean;
+  openUninstallDialog?: () => boolean;
   restartApp: () => void;
 }
 

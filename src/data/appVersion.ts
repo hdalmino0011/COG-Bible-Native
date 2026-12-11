@@ -4,14 +4,14 @@
  * whenever publishing a new release.
  */
 
-export const APP_VERSION = '1.3.1';
-export const APP_BUILD_NUMBER = 5;
+export const APP_VERSION = '1.3.2';
+export const APP_BUILD_NUMBER = 6;
 
 export const APP_BUILD_ID: string =
   typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev';
 
 export const APP_RELEASE_NOTES =
-  'Fixed Software Update checker reliability, exact-time Daily Bible Verse notifications, and direct tap-to-verse navigation.';
+  'Fixed full-screen mobile display spacing on iPhone & Android, added automatic update prompts with clean uninstall & reinstall, and improved Software Updates and Daily Bible Verse notifications.';
 
 export const OFFICIAL_SITE_ORIGIN = 'https://cog-tjr-bible-app.online';
 

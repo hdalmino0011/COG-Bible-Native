@@ -9,8 +9,8 @@ const BUILD_ID = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
 
 function readAppVersionMeta() {
   const fallback = {
-    version: '1.3.1',
-    buildNumber: 5,
+    version: '1.3.2',
+    buildNumber: 6,
     notes: 'Latest COG (T.J.R) Bible update.'
   };
   try {
@@ -51,6 +51,7 @@ function generateOfflineServiceWorker() {
         buildNumber: meta.buildNumber,
         buildId: BUILD_ID,
         releasedAt: new Date().toISOString(),
+        requiresReinstall: true,
         apkUrl:
           'https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/cog-tjr-bible-offline.apk',
         notes: meta.notes

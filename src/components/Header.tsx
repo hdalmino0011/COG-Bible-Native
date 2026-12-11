@@ -107,10 +107,12 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header
       id="main-app-header"
-      className="sticky top-0 z-30 flex flex-col bg-[#0A1832]/80 backdrop-blur-2xl border-b border-white/10 text-white shadow-lg select-none w-full"
+      className="shrink-0 relative z-30 flex flex-col bg-[#0A1832]/85 backdrop-blur-2xl border-b border-white/10 text-white shadow-lg select-none w-full"
       style={{
-        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.625rem)',
-        paddingBottom: '0.625rem'
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)',
+        paddingBottom: '0.5rem',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)'
       }}
     >
       <div className="flex items-center justify-between px-3 sm:px-4 w-full">

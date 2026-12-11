@@ -19,15 +19,20 @@ import {
   Download,
   RotateCcw,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Trash2,
+  Copy
 } from 'lucide-react';
 import { AppTheme, BibleData, BookChapters, FontFamily, FontSize, UserPreferences } from '../types';
-import { APP_BUILD_NUMBER, APP_VERSION } from '../data/appVersion';
+import { APP_BUILD_NUMBER, APP_VERSION, OFFICIAL_SITE_ORIGIN } from '../data/appVersion';
 import {
+  acknowledgeStandaloneInstallBuild,
   applyUpdateAndRestart,
   checkForAppUpdate,
   downloadAppUpdate,
+  triggerUninstallOldApp,
   UpdateCheckResult,
+  UpdateDownloadOutcome,
   UpdateDownloadProgress
 } from '../utils/appUpdater';
 import {
@@ -90,8 +95,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     statusText: ''
   });
   const [updateApplyMode, setUpdateApplyMode] = useState<'native-apk' | 'pwa-reload'>('pwa-reload');
+  const [updateOutcome, setUpdateOutcome] = useState<UpdateDownloadOutcome | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [restartHint, setRestartHint] = useState<string | null>(null);
+  const [copiedUpdateUrl, setCopiedUpdateUrl] = useState(false);
 
   useEffect(() => {
     getAsyncNotificationPermissionStatus().then((status) => setPermStatus(status));
@@ -134,6 +141,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         (prog) => setDownloadProgress(prog)
       );
       setUpdateApplyMode(outcome.mode);
+      setUpdateOutcome(outcome);
       setUpdatePhase('ready');
     } catch (err) {
       setUpdateError(
@@ -145,7 +153,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
   };
 
+  const handleUninstallOldApp = () => {
+    const opened = triggerUninstallOldApp();
+    if (!opened) {
+      setRestartHint(
+        'Open your phone Settings → Apps → COG (T.J.R) Bible → Uninstall, then install COG-TJR-Bible-Latest.apk from your Downloads folder.'
+      );
+    }
+  };
+
+  const handleCopyOfficialUpdateSite = () => {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(OFFICIAL_SITE_ORIGIN).catch(() => {});
+    }
+    setCopiedUpdateUrl(true);
+    onShowToast?.('Copied cog-tjr-bible-app.online');
+    setTimeout(() => setCopiedUpdateUrl(false), 2000);
+  };
+
   const handleRestartToApply = () => {
+    if (updateApplyMode === 'pwa-reload') {
+      acknowledgeStandaloneInstallBuild();
+    }
     applyUpdateAndRestart(updateApplyMode, (permMsg) => {
       setRestartHint(permMsg);
     });
@@ -1016,18 +1045,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </div>
               )}
 
-              {/* Ready to Restart Prompt */}
+              {/* Ready to Uninstall & Reinstall / Restart Prompt */}
               {updatePhase === 'ready' && (
                 <div className="space-y-4">
                   <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <p className="text-sm font-bold text-[var(--ink)]">
-                        Update Ready — Restart Required
+                        Latest Version Ready
                       </p>
                     </div>
                     <p className="text-xs text-[var(--slate)] leading-relaxed">
-                      The latest version has finished downloading. Restart the app now to apply the update.
+                      {updateApplyMode === 'native-apk'
+                        ? updateOutcome?.savedToDownloads
+                          ? `Saved "${updateOutcome.fileName || 'COG-TJR-Bible-Latest.apk'}" in your phone's Downloads folder. Uninstall the old app first, then open Downloads to install the new version cleanly.`
+                          : 'The latest Android APK has finished downloading. Uninstall the old app or install directly now.'
+                        : 'Latest app files are ready. For a clean install on iPhone/Mobile, remove the old Home Screen icon, open Safari to cog-tjr-bible-app.online, and add it to your Home Screen again.'}
                     </p>
                     {restartHint && (
                       <p className="text-xs text-amber-700 dark:text-amber-300 pt-1 font-medium">
@@ -1036,18 +1069,49 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleRestartToApply}
-                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition-all active:scale-[0.99] cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>
-                      {updateApplyMode === 'native-apk'
-                        ? 'Install Update & Restart App'
-                        : 'Restart App Now'}
-                    </span>
-                  </button>
+                  {updateApplyMode === 'native-apk' ? (
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={handleUninstallOldApp}
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>Step 1: Uninstall Old App</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleRestartToApply}
+                        className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        <span>Or Install Update &amp; Restart Now</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={handleCopyOfficialUpdateSite}
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1B3A6B] dark:bg-[#C9A227] text-white dark:text-[#0E1B33] text-sm font-bold shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+                      >
+                        {copiedUpdateUrl ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                        <span>
+                          {copiedUpdateUrl ? 'Copied cog-tjr-bible-app.online!' : 'Copy Official Site Link to Reinstall'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleRestartToApply}
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        <span>Restart App Now</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

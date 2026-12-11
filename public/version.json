@@ -1,8 +1,9 @@
 {
-  "version": "1.3.1",
-  "buildNumber": 5,
-  "buildId": "20261210",
-  "releasedAt": "2026-12-10T12:00:00.000Z",
+  "version": "1.3.2",
+  "buildNumber": 6,
+  "buildId": "20261211",
+  "releasedAt": "2026-12-11T00:00:00.000Z",
+  "requiresReinstall": true,
   "apkUrl": "https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/cog-tjr-bible-offline.apk",
-  "notes": "Fixed Software Update checker reliability, exact-time Daily Bible Verse notifications, and direct tap-to-verse navigation."
+  "notes": "Fixed full-screen mobile display spacing on iPhone & Android, added automatic update prompts with clean uninstall & reinstall, and improved Software Updates and Daily Bible Verse notifications."
 }

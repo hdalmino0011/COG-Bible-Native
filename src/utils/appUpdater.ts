@@ -29,6 +29,7 @@ export interface RemoteVersionInfo {
   releasedAt?: string;
   apkUrl: string;
   notes?: string;
+  requiresReinstall?: boolean;
 }
 
 export interface UpdateCheckResult {
@@ -49,8 +50,61 @@ export interface UpdateDownloadProgress {
   totalBytes?: number;
 }
 
+export interface UpdateDownloadOutcome {
+  mode: 'native-apk' | 'pwa-reload';
+  savedToDownloads?: boolean;
+  fileName?: string;
+  permissionMessage?: string;
+}
+
+const INSTALLED_BUILD_STORAGE_KEY = 'cog_installed_app_build_v1';
+const LEGACY_USAGE_KEYS = [
+  'cog_user_preferences_v2',
+  'cog_last_read_position_v2',
+  'cog_saved_highlights_v2',
+  'cog_saved_bookmarks_v2',
+  'cog_saved_notes_v2',
+  'cog_notifications_prompt_decision'
+];
+
 /**
- * Compares two semantic version strings (e.g. "1.3.1" vs "1.3.0").
+ * Checks whether an installed iOS/Android Home Screen PWA came from an older version
+ * prior to the clean-reinstall build so it can prompt the user to uninstall & reinstall.
+ * Brand-new installs on the latest version are recorded immediately and never nagged.
+ */
+export function needsLegacyStandaloneReinstallPrompt(isStandalone: boolean): boolean {
+  if (typeof window === 'undefined' || !isStandalone || Capacitor.isNativePlatform()) {
+    return false;
+  }
+  try {
+    const storedRaw = localStorage.getItem(INSTALLED_BUILD_STORAGE_KEY);
+    if (storedRaw !== null) {
+      const storedBuild = parseInt(storedRaw, 10) || 0;
+      return storedBuild < APP_BUILD_NUMBER;
+    }
+
+    const hasPriorAppUsage = LEGACY_USAGE_KEYS.some((k) => localStorage.getItem(k) !== null);
+    if (hasPriorAppUsage) {
+      return true;
+    }
+
+    localStorage.setItem(INSTALLED_BUILD_STORAGE_KEY, String(APP_BUILD_NUMBER));
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function acknowledgeStandaloneInstallBuild(): void {
+  try {
+    localStorage.setItem(INSTALLED_BUILD_STORAGE_KEY, String(APP_BUILD_NUMBER));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Compares two semantic version strings (e.g. "1.3.2" vs "1.3.1").
  * Returns > 0 if a > b, < 0 if a < b, 0 if equal.
  */
 export function compareSemver(a: string, b: string): number {
@@ -84,7 +138,8 @@ function parseVersionManifestText(rawText: string): RemoteVersionInfo {
     buildId: String(data.buildId || ''),
     releasedAt: data.releasedAt,
     apkUrl: data.apkUrl || ANDROID_APK_DOWNLOAD_URL,
-    notes: data.notes
+    notes: data.notes,
+    requiresReinstall: data.requiresReinstall !== false
   };
 }
 
@@ -283,13 +338,14 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
 
 /**
  * Downloads the available update and reports real-time progress (0–100%).
- * Resolves once the update is completely downloaded and ready for restart/install.
+ * On Android native, saves a copy to the public Downloads folder so the user can
+ * safely uninstall the old app and install the new APK cleanly.
  */
 export async function downloadAppUpdate(
   remote: RemoteVersionInfo | null,
   loadSingleBook: (bookName: string) => Promise<BookChapters | null>,
   onProgress: (progress: UpdateDownloadProgress) => void
-): Promise<{ mode: 'native-apk' | 'pwa-reload'; permissionMessage?: string }> {
+): Promise<UpdateDownloadOutcome> {
   const isNative = Capacitor.isNativePlatform();
 
   // 1. Native Android APK direct download via MainActivity's COGAppUpdater bridge
@@ -321,13 +377,24 @@ export async function downloadAppUpdate(
         });
       };
 
-      const handleReady = () => {
+      const handleReady = (evt: Event) => {
         cleanup();
+        const detail = (evt as CustomEvent<{
+          ready?: boolean;
+          savedToDownloads?: boolean;
+          fileName?: string;
+        }>).detail;
         onProgress({
           percent: 100,
-          statusText: 'Update downloaded and ready to install.'
+          statusText: detail?.savedToDownloads
+            ? `Saved ${detail.fileName || 'COG-TJR-Bible-Latest.apk'} to Downloads.`
+            : 'Update downloaded and ready to install.'
         });
-        resolve({ mode: 'native-apk' });
+        resolve({
+          mode: 'native-apk',
+          savedToDownloads: Boolean(detail?.savedToDownloads),
+          fileName: detail?.fileName || 'COG-TJR-Bible-Latest.apk'
+        });
       };
 
       const handleError = (evt: Event) => {
@@ -357,7 +424,7 @@ export async function downloadAppUpdate(
     const apkUrl = remote?.apkUrl || ANDROID_APK_DOWNLOAD_URL;
     onProgress({ percent: 100, statusText: 'Opening Android update download...' });
     window.location.href = apkUrl;
-    return { mode: 'native-apk' };
+    return { mode: 'native-apk', savedToDownloads: true, fileName: 'cog-tjr-bible-offline.apk' };
   }
 
   // 2. Web / iPhone Home Screen (PWA) update download with real progress
@@ -426,10 +493,25 @@ export async function downloadAppUpdate(
 
   onProgress({
     percent: 100,
-    statusText: 'Update ready. Restart the app to finish.'
+    statusText: 'Latest version downloaded. Ready to reinstall or restart.'
   });
 
   return { mode: 'pwa-reload' };
+}
+
+/**
+ * Opens Android's official system uninstall prompt for the current app so the user
+ * can cleanly uninstall the old version before installing the downloaded latest APK.
+ */
+export function triggerUninstallOldApp(): boolean {
+  if (
+    Capacitor.isNativePlatform() &&
+    typeof window !== 'undefined' &&
+    typeof window.COGAppUpdater?.openUninstallDialog === 'function'
+  ) {
+    return window.COGAppUpdater.openUninstallDialog();
+  }
+  return false;
 }
 
 /**

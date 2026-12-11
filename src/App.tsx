@@ -21,8 +21,15 @@ import { NoteModal } from './components/NoteModal';
 import { SearchModal } from './components/SearchModal';
 import { NotificationPermissionModal } from './components/NotificationPermissionModal';
 import { InstallLandingPage } from './components/InstallLandingPage';
+import { UpdatePromptModal } from './components/UpdatePromptModal';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { syncAllScripturesOffline } from './utils/offlineSync';
+import {
+  checkForAppUpdate,
+  needsLegacyStandaloneReinstallPrompt,
+  RemoteVersionInfo
+} from './utils/appUpdater';
+import { APP_RELEASE_NOTES, APP_VERSION } from './data/appVersion';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 
@@ -138,6 +145,14 @@ export default function App() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [showNotificationPrompt, setShowNotificationPrompt] = useState(false);
   const [booksScrollTop, setBooksScrollTop] = useState(0);
+  const [updateModalState, setUpdateModalState] = useState<{
+    isOpen: boolean;
+    currentVersion: string;
+    latestVersion: string;
+    remote: RemoteVersionInfo | null;
+    isLegacyReinstallNotice: boolean;
+  } | null>(null);
+  const hasCheckedStartupUpdateRef = useRef(false);
 
   // Speech TTS state
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -303,28 +318,48 @@ export default function App() {
     }
   }, [pwa.isInstalledApp, showInstallLanding]);
 
-  // 2. Apply theme & font classes to document body + sync iOS status bar theme-color
+  // 2. Apply theme & font classes to document body + sync OS status bar & root canvas color
   useEffect(() => {
     const body = document.body;
-    body.className = `theme-${preferences.theme} font-${preferences.font} size-${preferences.fontSize}`;
+    const isLandingVisible = showInstallLanding && !pwa.isInstalledApp;
+    body.className = `theme-${preferences.theme} font-${preferences.font} size-${preferences.fontSize}${
+      Capacitor.isNativePlatform() ? ' is-capacitor' : ''
+    }`;
+
+    const rootEl = document.documentElement;
     if (preferences.theme === 'light') {
-      document.documentElement.classList.remove('dark');
+      rootEl.classList.remove('dark');
     } else {
-      document.documentElement.classList.add('dark');
+      rootEl.classList.add('dark');
     }
+
+    const canvasColor = isLandingVisible
+      ? '#060D1E'
+      : preferences.theme === 'light'
+        ? '#F8FAFC'
+        : preferences.theme === 'dark'
+          ? '#121316'
+          : '#071326';
+
+    rootEl.style.backgroundColor = canvasColor;
+
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) {
-      const color =
-        showInstallLanding
-          ? '#060D1E'
-          : preferences.theme === 'light'
-            ? '#F8FAFC'
-            : preferences.theme === 'dark'
-              ? '#121316'
-              : '#071326';
-      themeColorMeta.setAttribute('content', color);
+      themeColorMeta.setAttribute('content', canvasColor);
     }
-  }, [preferences, showInstallLanding]);
+  }, [preferences, showInstallLanding, pwa.isInstalledApp]);
+
+  // 2b. Sync universal viewport mode classes on <html> so every phone size adapts with zero dead space
+  useEffect(() => {
+    const rootEl = document.documentElement;
+    const isNative = Capacitor.isNativePlatform();
+    const isLandingVisible = showInstallLanding && !pwa.isInstalledApp;
+    const isIOSStandalone = pwa.isIOS && pwa.isStandalone && !isNative;
+
+    rootEl.classList.toggle('is-capacitor', isNative);
+    rootEl.classList.toggle('is-ios-standalone', isIOSStandalone && !isLandingVisible);
+    rootEl.classList.toggle('is-landing-scroll', isLandingVisible);
+  }, [pwa.isIOS, pwa.isStandalone, pwa.isInstalledApp, showInstallLanding]);
 
   // 3. Save last read position whenever book or chapter changes
   useEffect(() => {
@@ -336,6 +371,7 @@ export default function App() {
   // Handle Capacitor native platform setup (safe area insets, status bar styling)
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
+      document.documentElement.classList.add('is-capacitor');
       document.body.classList.add('is-capacitor');
       try {
         SystemBars.setStyle({ style: SystemBarsStyle.Dark }).catch(() => {});
@@ -344,6 +380,69 @@ export default function App() {
       }
     }
   }, []);
+
+  // Automatic startup update check: prompts older app versions to download, uninstall, and reinstall cleanly
+  useEffect(() => {
+    const isLandingVisible = showInstallLanding && !pwa.isInstalledApp;
+    if (showSplash || isLandingVisible || hasCheckedStartupUpdateRef.current) {
+      return;
+    }
+
+    hasCheckedStartupUpdateRef.current = true;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        if (sessionStorage.getItem('cog_update_modal_dismissed_session') === '1') {
+          return;
+        }
+      } catch {
+        // Continue if sessionStorage is unavailable
+      }
+
+      // 1. Detect legacy iPhone/Android Home Screen installs upgrading from an older version
+      if (needsLegacyStandaloneReinstallPrompt(pwa.isStandalone)) {
+        if (!cancelled) {
+          setUpdateModalState({
+            isOpen: true,
+            currentVersion: APP_VERSION,
+            latestVersion: APP_VERSION,
+            remote: {
+              version: APP_VERSION,
+              buildNumber: 0,
+              buildId: '',
+              apkUrl: '',
+              notes: APP_RELEASE_NOTES,
+              requiresReinstall: true
+            },
+            isLegacyReinstallNotice: true
+          });
+        }
+        return;
+      }
+
+      // 2. Check official update servers whenever online
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+
+      const result = await checkForAppUpdate();
+      if (!cancelled && !result.error && result.hasUpdate) {
+        setUpdateModalState({
+          isOpen: true,
+          currentVersion: result.currentVersion,
+          latestVersion: result.latestVersion,
+          remote: result.remote,
+          isLegacyReinstallNotice: false
+        });
+      }
+    }, 1100);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showSplash, showInstallLanding, pwa.isInstalledApp, pwa.isStandalone]);
 
   // Keyboard shortcut listener
   useEffect(() => {
@@ -886,7 +985,7 @@ export default function App() {
   return (
     <div
       style={{ backgroundColor: 'var(--ivory)' }}
-      className="flex flex-col h-[100dvh] w-full max-w-5xl mx-auto overflow-hidden shadow-2xl relative"
+      className="app-shell flex flex-col w-full max-w-5xl mx-auto overflow-hidden shadow-2xl relative"
     >
       {/* Background Ambient iOS Light Glows */}
       <div className="ambient-glow-navy -top-24 -left-20" />
@@ -1107,6 +1206,27 @@ export default function App() {
         onDismiss={handleDismissNotificationPrompt}
       />
 
+      {/* 7b. Outdated Version / Reinstall Required Modal */}
+      {updateModalState && (
+        <UpdatePromptModal
+          isOpen={updateModalState.isOpen}
+          isIOS={pwa.isIOS}
+          currentVersion={updateModalState.currentVersion}
+          latestVersion={updateModalState.latestVersion}
+          remote={updateModalState.remote}
+          isLegacyReinstallNotice={updateModalState.isLegacyReinstallNotice}
+          loadSingleBook={loadSingleBook}
+          onDismiss={() => {
+            try {
+              sessionStorage.setItem('cog_update_modal_dismissed_session', '1');
+            } catch {
+              // Ignore storage error
+            }
+            setUpdateModalState((prev) => (prev ? { ...prev, isOpen: false } : null));
+          }}
+        />
+      )}
+
       {/* 8. Toast Feedback Message */}
       <AnimatePresence>
         {toastMessage && (
@@ -1114,10 +1234,13 @@ export default function App() {
             initial={{ opacity: 0, y: 20, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 15, scale: 0.9 }}
-            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-[#10203D] dark:bg-[#1B3A6B] text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-2xl border border-[#C9A227]/40 flex items-center gap-2 pointer-events-none"
+            style={{
+              bottom: 'calc(5rem + env(safe-area-inset-bottom, 0px) * 0.55)'
+            }}
+            className="absolute left-1/2 -translate-x-1/2 z-50 bg-[#10203D] dark:bg-[#1B3A6B] text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-2xl border border-[#C9A227]/40 flex items-center gap-2 pointer-events-none whitespace-nowrap max-w-[92%]"
           >
-            <span className="w-2 h-2 rounded-full bg-[#E4C765]" />
-            {toastMessage}
+            <span className="w-2 h-2 rounded-full bg-[#E4C765] shrink-0" />
+            <span className="truncate">{toastMessage}</span>
           </motion.div>
         )}
       </AnimatePresence>
