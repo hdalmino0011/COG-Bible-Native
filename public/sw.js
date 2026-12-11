@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cog-bible-offline-v13.0.0';
+const CACHE_NAME = 'cog-bible-offline-v14.0.0';
 
 const DEFAULT_BOOK_FILES = [
   '1 Chronicles.json',

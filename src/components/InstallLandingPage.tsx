@@ -186,7 +186,7 @@ export const InstallLandingPage: React.FC<InstallLandingPageProps> = ({
 
   return (
     <div
-      className="ios-landing-font relative min-h-[100dvh] w-full overflow-x-hidden overflow-y-auto bg-[#060D1E] text-[#F5F7FA] selection:bg-[#C9A227]/30"
+      className="ios-landing-font relative min-h-[100dvh] w-full overflow-x-clip bg-[#060D1E] text-[#F5F7FA] selection:bg-[#C9A227]/30"
       style={{
         paddingTop:
           'max(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)), 16px)',

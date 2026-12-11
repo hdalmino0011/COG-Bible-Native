@@ -349,16 +349,22 @@ export default function App() {
     }
   }, [preferences, showInstallLanding, pwa.isInstalledApp]);
 
-  // 2b. Sync universal viewport mode classes on <html> so every phone size adapts with zero dead space
+  // 2b. Sync universal viewport mode classes on <html> so the landing website scrolls natively
+  // while the installed/active Bible app shell adapts cleanly with zero dead space
   useEffect(() => {
     const rootEl = document.documentElement;
     const isNative = Capacitor.isNativePlatform();
     const isLandingVisible = showInstallLanding && !pwa.isInstalledApp;
     const isIOSStandalone = pwa.isIOS && pwa.isStandalone && !isNative;
 
+    rootEl.classList.toggle('is-app-shell', !isLandingVisible);
     rootEl.classList.toggle('is-capacitor', isNative);
     rootEl.classList.toggle('is-ios-standalone', isIOSStandalone && !isLandingVisible);
-    rootEl.classList.toggle('is-landing-scroll', isLandingVisible);
+    rootEl.classList.remove('is-landing-scroll');
+
+    if (isLandingVisible) {
+      window.scrollTo(0, 0);
+    }
   }, [pwa.isIOS, pwa.isStandalone, pwa.isInstalledApp, showInstallLanding]);
 
   // 3. Save last read position whenever book or chapter changes

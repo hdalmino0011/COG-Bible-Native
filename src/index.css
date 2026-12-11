@@ -30,14 +30,18 @@
 
   html, body {
     background-color: var(--ivory);
-    overflow: hidden;
+    width: 100%;
+    min-height: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   html, body, #root {
     width: 100%;
-    height: 100%;
-    margin: 0;
-    padding: 0;
+    min-height: 100%;
     color: var(--slate);
     font-family: var(--app-font);
     -webkit-tap-highlight-color: transparent;
@@ -45,12 +49,19 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-overflow-scrolling: touch;
-    overscroll-behavior-y: none;
   }
 
   #root {
     background-color: var(--ivory);
+  }
+
+  /* Lock document viewport ONLY when the Bible app shell is active (never on the landing page) */
+  html.is-app-shell,
+  html.is-app-shell body,
+  html.is-app-shell #root {
+    height: 100%;
     overflow: hidden;
+    overscroll-behavior-y: none;
   }
 
   /* Universal adaptive app shell: fills exact usable viewport on every screen size */
@@ -90,16 +101,6 @@
     height: 100%;
     max-height: 100%;
     overflow: hidden;
-  }
-
-  /* When the landing page is open in Safari/Chrome browser, allow natural vertical scrolling */
-  html.is-landing-scroll,
-  html.is-landing-scroll body,
-  html.is-landing-scroll #root {
-    height: auto;
-    min-height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
   }
 }
 
