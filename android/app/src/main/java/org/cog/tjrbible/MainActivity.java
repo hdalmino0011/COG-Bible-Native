@@ -3,6 +3,8 @@ package org.cog.tjrbible;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -11,6 +13,7 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.View;
+import android.view.ViewParent;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -22,6 +25,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -31,6 +35,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 public class MainActivity extends BridgeActivity {
     static {
@@ -47,15 +53,39 @@ public class MainActivity extends BridgeActivity {
 
     private volatile File downloadedApkFile = null;
     private volatile boolean isDownloadingUpdate = false;
+    private volatile boolean isDownloadingOta = false;
+
+    private void ensureSavedOtaBundleValid() {
+        try {
+            SharedPreferences prefs = getSharedPreferences(
+                com.getcapacitor.plugin.WebView.WEBVIEW_PREFS_NAME,
+                MODE_PRIVATE
+            );
+            String savedPath = prefs.getString(com.getcapacitor.plugin.WebView.CAP_SERVER_PATH, null);
+            if (savedPath != null && !savedPath.isEmpty()) {
+                File dir = new File(savedPath);
+                File indexFile = new File(dir, "index.html");
+                File assetsDir = new File(dir, "assets");
+                if (!dir.isDirectory() || !indexFile.isFile() || indexFile.length() < 200 || !assetsDir.isDirectory()) {
+                    // Self-heal: fall back cleanly to built-in offline APK bundle
+                    prefs.edit().remove(com.getcapacitor.plugin.WebView.CAP_SERVER_PATH).apply();
+                }
+            }
+        } catch (Exception ignored) {}
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Validate any previously downloaded live OTA bundle BEFORE Capacitor Bridge loads it
+        ensureSavedOtaBundleValid();
+
         if (getWindow() != null) {
             // Consistent edge-to-edge across Android 10-16; DecorView applies exact native OS bar insets once
             WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
             getWindow().setStatusBarColor(Color.BLACK);
             getWindow().setNavigationBarColor(Color.BLACK);
             getWindow().setBackgroundDrawableResource(android.R.color.black);
+            getWindow().getDecorView().setBackgroundColor(Color.BLACK);
 
             WindowInsetsControllerCompat insetsController =
                 WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
@@ -70,6 +100,12 @@ public class MainActivity extends BridgeActivity {
         try {
             if (getWindow() != null) {
                 View decorView = getWindow().getDecorView();
+                decorView.setBackgroundColor(Color.BLACK);
+                View contentView = findViewById(android.R.id.content);
+                if (contentView != null) {
+                    contentView.setBackgroundColor(Color.BLACK);
+                }
+
                 ViewCompat.setOnApplyWindowInsetsListener(decorView, (v, windowInsets) -> {
                     Insets sysBars = windowInsets.getInsets(
                         WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
@@ -97,6 +133,11 @@ public class MainActivity extends BridgeActivity {
             WebView webView = getBridge().getWebView();
             if (webView != null) {
                 webView.setBackgroundColor(Color.BLACK);
+                ViewParent parent = webView.getParent();
+                if (parent instanceof View) {
+                    ((View) parent).setBackgroundColor(Color.BLACK);
+                }
+
                 WebSettings settings = webView.getSettings();
                 settings.setDomStorageEnabled(true);
                 settings.setDatabaseEnabled(true);
@@ -223,7 +264,256 @@ public class MainActivity extends BridgeActivity {
         return false;
     }
 
+    private static void deleteRecursive(File target) {
+        if (target == null || !target.exists()) return;
+        if (target.isDirectory()) {
+            File[] children = target.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursive(child);
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        target.delete();
+    }
+
     private class AppUpdaterBridge {
+        @JavascriptInterface
+        public int getNativeVersionCode() {
+            try {
+                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    return (int) info.getLongVersionCode();
+                } else {
+                    //noinspection deprecation
+                    return info.versionCode;
+                }
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
+        @JavascriptInterface
+        public void downloadAndApplyWebBundle(final String bundleUrl, final String targetBuildId, final boolean applyImmediately) {
+            if (isDownloadingOta) return;
+            if (bundleUrl == null || (!bundleUrl.startsWith("https://github.com/hdalmino0011/") && !bundleUrl.startsWith("https://cog-tjr-bible-app.online/"))) {
+                dispatchUpdateEvent("cog-ota-error", "{\"message\":\"Invalid live update source.\"}");
+                return;
+            }
+
+            final String safeId = (targetBuildId != null ? targetBuildId : String.valueOf(System.currentTimeMillis()))
+                .replaceAll("[^a-zA-Z0-9_-]", "");
+            final String bundleKey = safeId.isEmpty() ? String.valueOf(System.currentTimeMillis()) : safeId;
+
+            isDownloadingOta = true;
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                InputStream input = null;
+                FileOutputStream zipOut = null;
+                File zipFile = new File(getCacheDir(), "cog-ota-" + bundleKey + ".zip");
+                File stagingDir = new File(getFilesDir(), "ota_staging_" + bundleKey);
+                File liveDir = new File(getFilesDir(), "ota_live_" + bundleKey);
+                try {
+                    if (zipFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        zipFile.delete();
+                    }
+                    deleteRecursive(stagingDir);
+
+                    String currentUrl = bundleUrl;
+                    int redirects = 0;
+                    while (redirects < 6) {
+                        URL url = new URL(currentUrl);
+                        conn = (HttpURLConnection) url.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(20000);
+                        conn.setReadTimeout(30000);
+                        conn.setRequestProperty("User-Agent", "COGBibleAndroidUpdater/1.3.3");
+                        int code = conn.getResponseCode();
+                        if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                            || code == HttpURLConnection.HTTP_MOVED_PERM
+                            || code == HttpURLConnection.HTTP_SEE_OTHER
+                            || code == 307
+                            || code == 308) {
+                            String nextLocation = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (nextLocation == null || nextLocation.isEmpty()) {
+                                throw new Exception("Redirect missing location header");
+                            }
+                            currentUrl = new URL(url, nextLocation).toString();
+                            redirects++;
+                        } else {
+                            break;
+                        }
+                    }
+
+                    int statusCode = conn.getResponseCode();
+                    if (statusCode != HttpURLConnection.HTTP_OK) {
+                        throw new Exception("Live bundle HTTP " + statusCode);
+                    }
+
+                    long totalBytes = conn.getContentLengthLong();
+                    input = conn.getInputStream();
+                    zipOut = new FileOutputStream(zipFile);
+
+                    byte[] buffer = new byte[16384];
+                    long downloaded = 0;
+                    int bytesRead;
+                    long lastEmit = 0;
+
+                    while ((bytesRead = input.read(buffer)) != -1) {
+                        zipOut.write(buffer, 0, bytesRead);
+                        downloaded += bytesRead;
+                        long now = System.currentTimeMillis();
+                        if (now - lastEmit >= 150) {
+                            lastEmit = now;
+                            int pct = totalBytes > 0 ? (int) Math.min(82, (downloaded * 82L) / totalBytes) : 25;
+                            dispatchUpdateEvent(
+                                "cog-ota-progress",
+                                "{\"percent\":" + pct + ",\"downloadedBytes\":" + downloaded + ",\"totalBytes\":" + totalBytes + "}"
+                            );
+                        }
+                    }
+                    zipOut.flush();
+                    zipOut.close();
+                    zipOut = null;
+
+                    dispatchUpdateEvent(
+                        "cog-ota-progress",
+                        "{\"percent\":88,\"downloadedBytes\":" + downloaded + ",\"totalBytes\":" + (totalBytes > 0 ? totalBytes : downloaded) + "}"
+                    );
+
+                    // Extract safely into stagingDir with Zip-Slip protection
+                    if (!stagingDir.mkdirs() && !stagingDir.isDirectory()) {
+                        throw new Exception("Could not create update folder");
+                    }
+                    String stagingCanonical = stagingDir.getCanonicalPath();
+                    try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zipFile)))) {
+                        ZipEntry entry;
+                        while ((entry = zis.getNextEntry()) != null) {
+                            String entryName = entry.getName();
+                            if (entryName == null || entryName.isEmpty()) {
+                                zis.closeEntry();
+                                continue;
+                            }
+                            File destFile = new File(stagingDir, entryName);
+                            String destCanonical = destFile.getCanonicalPath();
+                            if (!destCanonical.equals(stagingCanonical) && !destCanonical.startsWith(stagingCanonical + File.separator)) {
+                                throw new Exception("Blocked unsafe archive entry");
+                            }
+                            if (entry.isDirectory()) {
+                                //noinspection ResultOfMethodCallIgnored
+                                destFile.mkdirs();
+                            } else {
+                                File parentDir = destFile.getParentFile();
+                                if (parentDir != null && !parentDir.exists()) {
+                                    //noinspection ResultOfMethodCallIgnored
+                                    parentDir.mkdirs();
+                                }
+                                try (FileOutputStream fos = new FileOutputStream(destFile)) {
+                                    int n;
+                                    while ((n = zis.read(buffer)) != -1) {
+                                        fos.write(buffer, 0, n);
+                                    }
+                                }
+                            }
+                            zis.closeEntry();
+                        }
+                    }
+
+                    // Strict integrity check before committing live update
+                    File extractedIndex = new File(stagingDir, "index.html");
+                    File extractedAssets = new File(stagingDir, "assets");
+                    File[] assetChildren = extractedAssets.isDirectory() ? extractedAssets.listFiles() : null;
+                    if (!extractedIndex.isFile() || extractedIndex.length() < 200 || assetChildren == null || assetChildren.length == 0) {
+                        throw new Exception("Downloaded update package was incomplete");
+                    }
+
+                    deleteRecursive(liveDir);
+                    if (!stagingDir.renameTo(liveDir)) {
+                        throw new Exception("Failed to commit live update");
+                    }
+
+                    // Persist to Capacitor's native CapWebViewSettings so future launches load it offline automatically
+                    SharedPreferences prefs = getSharedPreferences(
+                        com.getcapacitor.plugin.WebView.WEBVIEW_PREFS_NAME,
+                        MODE_PRIVATE
+                    );
+                    prefs.edit().putString(
+                        com.getcapacitor.plugin.WebView.CAP_SERVER_PATH,
+                        liveDir.getAbsolutePath()
+                    ).apply();
+
+                    // Clean up stale older ota_live_* directories to save phone storage
+                    File[] appFiles = getFilesDir().listFiles();
+                    if (appFiles != null) {
+                        for (File f : appFiles) {
+                            if (f.isDirectory() && f.getName().startsWith("ota_live_") && !f.getAbsolutePath().equals(liveDir.getAbsolutePath())) {
+                                deleteRecursive(f);
+                            }
+                        }
+                    }
+
+                    dispatchUpdateEvent(
+                        "cog-ota-progress",
+                        "{\"percent\":100,\"downloadedBytes\":" + downloaded + ",\"totalBytes\":" + (totalBytes > 0 ? totalBytes : downloaded) + "}"
+                    );
+                    dispatchUpdateEvent(
+                        "cog-ota-ready",
+                        "{\"ready\":true,\"buildId\":\"" + escapeJson(bundleKey) + "\",\"appliedImmediately\":" + applyImmediately + "}"
+                    );
+
+                    if (applyImmediately) {
+                        final String targetPath = liveDir.getAbsolutePath();
+                        runOnUiThread(() -> {
+                            try {
+                                getBridge().setServerBasePath(targetPath);
+                            } catch (Exception ignored) {}
+                        });
+                    }
+                } catch (Exception e) {
+                    deleteRecursive(stagingDir);
+                    dispatchUpdateEvent(
+                        "cog-ota-error",
+                        "{\"message\":\"" + escapeJson(e.getMessage() != null ? e.getMessage() : "Live update failed") + "\"}"
+                    );
+                } finally {
+                    isDownloadingOta = false;
+                    try { if (zipOut != null) zipOut.close(); } catch (Exception ignored) {}
+                    try { if (input != null) input.close(); } catch (Exception ignored) {}
+                    if (conn != null) conn.disconnect();
+                    if (zipFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        zipFile.delete();
+                    }
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public boolean applyPendingOtaNow() {
+            try {
+                SharedPreferences prefs = getSharedPreferences(
+                    com.getcapacitor.plugin.WebView.WEBVIEW_PREFS_NAME,
+                    MODE_PRIVATE
+                );
+                String savedPath = prefs.getString(com.getcapacitor.plugin.WebView.CAP_SERVER_PATH, null);
+                if (savedPath != null && !savedPath.isEmpty()) {
+                    File indexFile = new File(savedPath, "index.html");
+                    if (indexFile.isFile() && indexFile.length() >= 200) {
+                        runOnUiThread(() -> {
+                            try {
+                                getBridge().setServerBasePath(savedPath);
+                            } catch (Exception ignored) {}
+                        });
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {}
+            return false;
+        }
+
         @JavascriptInterface
         public void fetchVersionManifest(final String requestId, final String manifestUrl) {
             final String safeReqId = escapeJson(requestId != null ? requestId : "");

@@ -4,6 +4,7 @@ const config: CapacitorConfig = {
   appId: 'org.cog.tjrbible',
   appName: 'COG (T.J.R) Bible',
   webDir: 'dist',
+  backgroundColor: '#000000',
   server: {
     androidScheme: 'https'
   },

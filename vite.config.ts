@@ -9,8 +9,9 @@ const BUILD_ID = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
 
 function readAppVersionMeta() {
   const fallback = {
-    version: '1.3.2',
-    buildNumber: 6,
+    version: '1.3.3',
+    buildNumber: 7,
+    minNativeBuildNumber: 7,
     notes: 'Latest COG (T.J.R) Bible update.'
   };
   try {
@@ -20,10 +21,13 @@ function readAppVersionMeta() {
     );
     const vMatch = versionFile.match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
     const bMatch = versionFile.match(/APP_BUILD_NUMBER\s*=\s*(\d+)/);
+    const minMatch = versionFile.match(/MIN_NATIVE_BUILD_NUMBER\s*=\s*(\d+)/);
     const nMatch = versionFile.match(/APP_RELEASE_NOTES\s*=\s*\n?\s*['"]([^'"]+)['"]/);
+    const buildNumber = bMatch ? parseInt(bMatch[1], 10) : fallback.buildNumber;
     return {
       version: vMatch?.[1] || fallback.version,
-      buildNumber: bMatch ? parseInt(bMatch[1], 10) : fallback.buildNumber,
+      buildNumber,
+      minNativeBuildNumber: minMatch ? parseInt(minMatch[1], 10) : buildNumber,
       notes: nMatch?.[1] || fallback.notes
     };
   } catch {
@@ -49,11 +53,14 @@ function generateOfflineServiceWorker() {
       const versionManifest = {
         version: meta.version,
         buildNumber: meta.buildNumber,
+        minNativeBuildNumber: meta.minNativeBuildNumber,
         buildId: BUILD_ID,
         releasedAt: new Date().toISOString(),
-        requiresReinstall: true,
+        requiresReinstall: false,
         apkUrl:
           'https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/cog-tjr-bible-offline.apk',
+        webBundleUrl:
+          'https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/web-bundle.zip',
         notes: meta.notes
       };
       fs.writeFileSync(

@@ -67,16 +67,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish Public APK & Version Manifest to GitHub Releases (latest)
+      - name: Publish Public APK, Live Web Bundle & Version Manifest to GitHub Releases (latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk cog-tjr-bible-offline.apk
           cp dist/version.json version.json
+          (cd dist && zip -r -q ../web-bundle.zip .)
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest cog-tjr-bible-offline.apk version.json --clobber
+            gh release upload latest cog-tjr-bible-offline.apk web-bundle.zip version.json --clobber
           else
-            gh release create latest cog-tjr-bible-offline.apk version.json \
+            gh release create latest cog-tjr-bible-offline.apk web-bundle.zip version.json \
               --title "COG (T.J.R) Bible — Latest Android APK" \
-              --notes "Official offline Android APK for The Church of God (Truth, Justice, and Righteousness) Bible App."
+              --notes "Official offline Android APK and automatic live web bundle for The Church of God (Truth, Justice, and Righteousness) Bible App."
           fi

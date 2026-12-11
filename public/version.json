@@ -1,9 +1,11 @@
 {
-  "version": "1.3.2",
-  "buildNumber": 6,
+  "version": "1.3.3",
+  "buildNumber": 7,
+  "minNativeBuildNumber": 7,
   "buildId": "20261211",
   "releasedAt": "2026-12-11T00:00:00.000Z",
-  "requiresReinstall": true,
+  "requiresReinstall": false,
   "apkUrl": "https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/cog-tjr-bible-offline.apk",
-  "notes": "Fixed full-screen mobile display spacing on iPhone & Android, added automatic update prompts with clean uninstall & reinstall, and improved Software Updates and Daily Bible Verse notifications."
+  "webBundleUrl": "https://github.com/hdalmino0011/COG-Bible-Native/releases/latest/download/web-bundle.zip",
+  "notes": "Eliminated the Android launch white-screen flash, added automatic in-app live updates when online with fallback update prompts when a download is needed, and fixed website mobile scrolling."
 }

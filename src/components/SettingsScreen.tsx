@@ -94,7 +94,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     percent: 0,
     statusText: ''
   });
-  const [updateApplyMode, setUpdateApplyMode] = useState<'native-apk' | 'pwa-reload'>('pwa-reload');
+  const [updateApplyMode, setUpdateApplyMode] = useState<'native-apk' | 'native-ota' | 'pwa-reload'>('pwa-reload');
   const [updateOutcome, setUpdateOutcome] = useState<UpdateDownloadOutcome | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [restartHint, setRestartHint] = useState<string | null>(null);
@@ -1056,11 +1056,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       </p>
                     </div>
                     <p className="text-xs text-[var(--slate)] leading-relaxed">
-                      {updateApplyMode === 'native-apk'
-                        ? updateOutcome?.savedToDownloads
-                          ? `Saved "${updateOutcome.fileName || 'COG-TJR-Bible-Latest.apk'}" in your phone's Downloads folder. Uninstall the old app first, then open Downloads to install the new version cleanly.`
-                          : 'The latest Android APK has finished downloading. Uninstall the old app or install directly now.'
-                        : 'Latest app files are ready. For a clean install on iPhone/Mobile, remove the old Home Screen icon, open Safari to cog-tjr-bible-app.online, and add it to your Home Screen again.'}
+                      {updateApplyMode === 'native-ota'
+                        ? 'The latest update has been installed directly inside the app. Restart now to apply immediately.'
+                        : updateApplyMode === 'native-apk'
+                          ? updateOutcome?.savedToDownloads
+                            ? `Saved "${updateOutcome.fileName || 'COG-TJR-Bible-Latest.apk'}" in your phone's Downloads folder. Uninstall the old app first, then open Downloads to install the new version cleanly.`
+                            : 'The latest Android APK has finished downloading. Uninstall the old app or install directly now.'
+                          : 'Latest app files are ready. Tap Restart App Now to apply immediately, or reinstall fresh from Safari if needed.'}
                     </p>
                     {restartHint && (
                       <p className="text-xs text-amber-700 dark:text-amber-300 pt-1 font-medium">
@@ -1069,7 +1071,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     )}
                   </div>
 
-                  {updateApplyMode === 'native-apk' ? (
+                  {updateApplyMode === 'native-ota' ? (
+                    <button
+                      type="button"
+                      onClick={handleRestartToApply}
+                      className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>Restart App to Apply Update</span>
+                    </button>
+                  ) : updateApplyMode === 'native-apk' ? (
                     <div className="space-y-2.5">
                       <button
                         type="button"

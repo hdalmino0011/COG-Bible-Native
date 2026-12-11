@@ -25,6 +25,7 @@ import { UpdatePromptModal } from './components/UpdatePromptModal';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { syncAllScripturesOffline } from './utils/offlineSync';
 import {
+  applySilentLiveUpdate,
   checkForAppUpdate,
   needsLegacyStandaloneReinstallPrompt,
   RemoteVersionInfo
@@ -152,7 +153,8 @@ export default function App() {
     remote: RemoteVersionInfo | null;
     isLegacyReinstallNotice: boolean;
   } | null>(null);
-  const hasCheckedStartupUpdateRef = useRef(false);
+  const lastUpdateCheckAtRef = useRef<number>(0);
+  const isCheckingUpdatesRef = useRef<boolean>(false);
 
   // Speech TTS state
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -335,11 +337,13 @@ export default function App() {
 
     const canvasColor = isLandingVisible
       ? '#060D1E'
-      : preferences.theme === 'light'
-        ? '#F8FAFC'
-        : preferences.theme === 'dark'
-          ? '#121316'
-          : '#071326';
+      : showSplash
+        ? '#000000'
+        : preferences.theme === 'light'
+          ? '#F8FAFC'
+          : preferences.theme === 'dark'
+            ? '#121316'
+            : '#071326';
 
     rootEl.style.backgroundColor = canvasColor;
 
@@ -347,7 +351,7 @@ export default function App() {
     if (themeColorMeta) {
       themeColorMeta.setAttribute('content', canvasColor);
     }
-  }, [preferences, showInstallLanding, pwa.isInstalledApp]);
+  }, [preferences, showInstallLanding, showSplash, pwa.isInstalledApp]);
 
   // 2b. Sync universal viewport mode classes on <html> so the landing website scrolls natively
   // while the installed/active Bible app shell adapts cleanly with zero dead space
@@ -387,27 +391,34 @@ export default function App() {
     }
   }, []);
 
-  // Automatic startup update check: prompts older app versions to download, uninstall, and reinstall cleanly
+  // Automatic online & resume update checker:
+  // 1. Applies live updates directly inside the app automatically when possible (Android OTA & iOS/Web SW)
+  // 2. Displays the Update Modal automatically whenever the user is online and a download/reinstall is required
   useEffect(() => {
     const isLandingVisible = showInstallLanding && !pwa.isInstalledApp;
-    if (showSplash || isLandingVisible || hasCheckedStartupUpdateRef.current) {
+    if (showSplash || isLandingVisible) {
       return;
     }
 
-    hasCheckedStartupUpdateRef.current = true;
-
     let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        if (sessionStorage.getItem('cog_update_modal_dismissed_session') === '1') {
-          return;
-        }
-      } catch {
-        // Continue if sessionStorage is unavailable
+
+    const runAutoUpdateCheck = async (trigger: 'startup' | 'online' | 'resume') => {
+      if (cancelled || isCheckingUpdatesRef.current) return;
+
+      const now = Date.now();
+      if (trigger === 'resume' && now - lastUpdateCheckAtRef.current < 180000) {
+        return;
       }
 
-      // 1. Detect legacy iPhone/Android Home Screen installs upgrading from an older version
-      if (needsLegacyStandaloneReinstallPrompt(pwa.isStandalone)) {
+      // Check legacy pre-v1.3.2 standalone Home Screen installs once per session
+      let dismissedThisSession = false;
+      try {
+        dismissedThisSession = sessionStorage.getItem('cog_update_modal_dismissed_session') === '1';
+      } catch {
+        // Ignore storage error
+      }
+
+      if (trigger === 'startup' && !dismissedThisSession && needsLegacyStandaloneReinstallPrompt(pwa.isStandalone)) {
         if (!cancelled) {
           setUpdateModalState({
             isOpen: true,
@@ -427,28 +438,74 @@ export default function App() {
         return;
       }
 
-      // 2. Check official update servers whenever online
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         return;
       }
 
-      const result = await checkForAppUpdate();
-      if (!cancelled && !result.error && result.hasUpdate) {
-        setUpdateModalState({
-          isOpen: true,
-          currentVersion: result.currentVersion,
-          latestVersion: result.latestVersion,
-          remote: result.remote,
-          isLegacyReinstallNotice: false
-        });
+      isCheckingUpdatesRef.current = true;
+      lastUpdateCheckAtRef.current = now;
+
+      try {
+        const result = await checkForAppUpdate();
+        if (cancelled || result.error || !result.hasUpdate) {
+          return;
+        }
+
+        // Attempt automatic in-app direct update first when compatible
+        if (result.updateKind === 'live-auto' && result.remote) {
+          const outcome = await applySilentLiveUpdate(result.remote, {
+            applyImmediately: trigger === 'startup'
+          });
+          if (cancelled) return;
+
+          if (outcome.applied) {
+            if (!outcome.reloaded) {
+              showToast(`Updated to v${result.latestVersion} automatically — ready on next launch`);
+            }
+            return;
+          }
+          // If silent live update could not complete, fall through to modal when online
+        }
+
+        // Requires manual download / native APK / reinstall — show modal when connected
+        if (!dismissedThisSession && !cancelled) {
+          setUpdateModalState({
+            isOpen: true,
+            currentVersion: result.currentVersion,
+            latestVersion: result.latestVersion,
+            remote: result.remote,
+            isLegacyReinstallNotice: false
+          });
+        }
+      } finally {
+        isCheckingUpdatesRef.current = false;
       }
-    }, 1100);
+    };
+
+    const startupTimer = setTimeout(() => {
+      runAutoUpdateCheck('startup');
+    }, 900);
+
+    const handleOnline = () => {
+      runAutoUpdateCheck('online');
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        runAutoUpdateCheck('resume');
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      clearTimeout(startupTimer);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [showSplash, showInstallLanding, pwa.isInstalledApp, pwa.isStandalone]);
+  }, [showSplash, showInstallLanding, pwa.isInstalledApp, pwa.isStandalone, showToast]);
 
   // Keyboard shortcut listener
   useEffect(() => {

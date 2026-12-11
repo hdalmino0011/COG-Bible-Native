@@ -104,7 +104,9 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
   };
 
   const handleInstallNow = () => {
-    if (outcome?.mode === 'native-apk') {
+    if (outcome?.mode === 'native-ota') {
+      applyUpdateAndRestart('native-ota');
+    } else if (outcome?.mode === 'native-apk') {
       applyUpdateAndRestart('native-apk', (msg) => {
         setPermissionHint(msg);
       });
